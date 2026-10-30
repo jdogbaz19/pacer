@@ -10,11 +10,10 @@ struct PacerApp: App {
         } label: {
             HStack(spacing: 4) {
                 Image(nsImage: store.ringImage)
-                if store.showsSessionPercent, let percent = store.sessionPercent {
-                    Text(percent)
-                }
-                if store.showsCountdown, let left = store.resetCountdown {
-                    Text(left)
+                let parts = [store.showsSessionPercent ? store.sessionPercent : nil,
+                             store.showsCountdown ? store.resetCountdown : nil].compactMap { $0 }
+                if !parts.isEmpty {
+                    Text(parts.joined(separator: " · "))
                 }
             }
         }
