@@ -1,0 +1,191 @@
+import AppKit
+import WebKit
+
+/// How to sign in to a provider's website and read its plan usage from inside that page.
+struct ProviderSpec {
+    let host: String
+    let loginURL: URL
+    let title: String
+    let dataNames: [String]
+    /// Page-scraped providers load this page on every refresh; API providers fetch from wherever they are.
+    let pageURL: URL?
+    let script: String
+}
+
+extension Provider {
+    var spec: ProviderSpec {
+        switch self {
+        case .claude:
+            ProviderSpec(host: "claude.ai", loginURL: URL(string: "https://claude.ai/login")!, title: "Sign in to Claude",
+                         dataNames: ["claude", "anthropic"], pageURL: nil, script: """
+            const get = async (p) => {
+              const r = await fetch(p, {credentials: 'include', headers: {Accept: 'application/json'}});
+              const t = await r.text();
+              return {status: r.status, cf: r.headers.get('cf-mitigated'), body: t};
+            };
+            const flag = (x) => x.cf || /Just a moment/.test(x.body);
+            const o = await get('/api/organizations');
+            if (o.status !== 200) return JSON.stringify({status: o.status, challenge: !!flag(o)});
+            let orgs; try { orgs = JSON.parse(o.body); } catch (e) { return JSON.stringify({status: 0}); }
+            const org = orgs.find(x => (x.capabilities || []).includes('chat')) || orgs[0];
+            if (!org) return JSON.stringify({status: 401});
+            const u = await get('/api/organizations/' + org.uuid + '/usage');
+            return JSON.stringify({status: u.status, challenge: !!flag(u), body: u.body});
+            """)
+        case .chatgpt:
+            ProviderSpec(host: "chatgpt.com", loginURL: URL(string: "https://chatgpt.com/auth/login")!, title: "Sign in to ChatGPT",
+                         dataNames: ["chatgpt", "openai"], pageURL: nil, script: """
+            const s = await fetch('/api/auth/session', {credentials: 'include'});
+            if (!s.ok) return JSON.stringify({status: s.status});
+            let j; try { j = await s.json(); } catch (e) { return JSON.stringify({status: 401}); }
+            if (!j.accessToken) return JSON.stringify({status: 401});
+            const r = await fetch('/backend-api/wham/usage', {credentials: 'include', headers: {Authorization: 'Bearer ' + j.accessToken}});
+            const t = await r.text();
+            return JSON.stringify({status: r.status, challenge: !!r.headers.get('cf-mitigated') || /Just a moment/.test(t), body: t});
+            """)
+        case .gemini:
+            // Gemini's usage lives on a rendered page, not an API, so each refresh loads it and reads its text.
+            ProviderSpec(host: "gemini.google.com", loginURL: URL(string: "https://gemini.google.com/usage")!,
+                         title: "Sign in to Gemini", dataNames: ["google", "gemini", "gstatic"],
+                         pageURL: URL(string: "https://gemini.google.com/usage")!, script: """
+            for (let i = 0; i < 40; i++) {
+              if (/\\d+%\\s*used/.test(document.body.innerText)) break;
+              await new Promise(r => setTimeout(r, 250));
+            }
+            const t = document.body.innerText;
+            if (!/\\d+%\\s*used/.test(t)) return JSON.stringify({status: /Sign in/i.test(t) ? 401 : 0});
+            const block = (name) => {
+              const i = t.indexOf(name);
+              if (i < 0) return null;
+              const rest = t.slice(i + name.length);
+              const next = rest.search(/Current usage|Weekly limit/);
+              const b = next >= 0 ? rest.slice(0, next) : rest;
+              const p = b.match(/(\\d+(?:\\.\\d+)?)%\\s*used/);
+              const r = b.match(/Resets\\s+([^\\n]+)/);
+              return p ? {percent: parseFloat(p[1]), reset: r ? r[1].trim() : null} : null;
+            };
+            return JSON.stringify({status: 200, body: JSON.stringify({current: block('Current usage'), weekly: block('Weekly limit')})});
+            """)
+        }
+    }
+}
+
+/// Signs in to a provider's website in a web view (cookies live in the app's own web storage, not the
+/// Keychain) and reads plan usage with same-origin fetches from inside that page. One per account.
+@MainActor
+final class WebSession: NSObject, WKNavigationDelegate {
+    private let spec: ProviderSpec
+    private let storeID: UUID?
+    private let webView: WKWebView
+    private let window: NSWindow
+    private var loadWaiter: CheckedContinuation<Void, Never>?
+
+    var isSignInVisible: Bool { window.isVisible }
+
+    init(account: Account) {
+        spec = account.provider.spec
+        storeID = account.storeID
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = account.storeID.map { WKWebsiteDataStore(forIdentifier: $0) } ?? .default()
+        webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 480, height: 720), configuration: config)
+        // Some sign-in pages refuse embedded browsers that don't look like Safari.
+        webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15"
+        window = NSWindow(contentRect: webView.frame, styleMask: [.titled, .closable, .resizable],
+                          backing: .buffered, defer: false)
+        window.title = account.name.isEmpty ? spec.title : "\(spec.title) (\(account.name))"
+        window.contentView = webView
+        window.isReleasedWhenClosed = false
+        window.center()
+        super.init()
+        webView.navigationDelegate = self
+    }
+
+    func showSignIn() {
+        if webView.url?.host != spec.host { webView.load(URLRequest(url: spec.loginURL)) }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func hideSignIn() { window.orderOut(nil) }
+
+    func signOut() async {
+        let store = webView.configuration.websiteDataStore
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        let records = await store.dataRecords(ofTypes: types)
+        await store.removeData(ofTypes: types, for: records.filter { record in
+            storeID != nil || spec.dataNames.contains { record.displayName.contains($0) }
+        })
+        webView.load(URLRequest(url: spec.loginURL))
+    }
+
+    /// Wipes this account's storage for good (used when the account is removed).
+    func destroy() async {
+        window.orderOut(nil)
+        await signOut()
+        if let storeID { try? await WKWebsiteDataStore.remove(forIdentifier: storeID) }
+    }
+
+    /// Returns the raw usage JSON body for the provider to parse.
+    func fetchUsageBody() async throws -> String {
+        if let pageURL = spec.pageURL {
+            // Page-scraped provider: load the page fresh each time. A redirect to another host means signed out.
+            if window.isVisible && webView.url?.host != spec.host { throw UsageError.signedOut }
+            await load(pageURL)
+            guard webView.url?.host == spec.host else { throw UsageError.signedOut }
+        } else {
+            if webView.url?.host != spec.host {
+                // Mid sign-in (e.g. bounced to a Google or Apple page): don't navigate away from it.
+                if window.isVisible { throw UsageError.signedOut }
+                await load(spec.loginURL)
+            }
+            guard webView.url?.host == spec.host else { throw UsageError.network }
+        }
+
+        let raw: Any?
+        do { raw = try await webView.callAsyncJavaScript(spec.script, contentWorld: .page) }
+        catch { throw UsageError.network }
+
+        struct Envelope: Decodable { let status: Int; let challenge: Bool?; let body: String? }
+        guard let text = raw as? String, let envelope = try? JSONDecoder().decode(Envelope.self, from: Data(text.utf8))
+        else { throw UsageError.unexpected }
+
+        if envelope.challenge == true { throw UsageError.challenge }
+        switch envelope.status {
+        case 200:
+            guard let body = envelope.body else { throw UsageError.unexpected }
+            return body
+        case 401, 403: throw UsageError.signedOut
+        case 429: throw UsageError.rateLimited
+        case 0: throw UsageError.unexpected
+        case let code: throw UsageError.http(code)
+        }
+    }
+
+    private func load(_ url: URL) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            loadWaiter = continuation
+            webView.load(URLRequest(url: url))
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(20))
+                self?.finishLoad()
+            }
+        }
+    }
+
+    private func finishLoad() {
+        loadWaiter?.resume()
+        loadWaiter = nil
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        Task { @MainActor in self.finishLoad() }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        Task { @MainActor in self.finishLoad() }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        Task { @MainActor in self.finishLoad() }
+    }
+}

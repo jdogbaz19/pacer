@@ -1,0 +1,230 @@
+import AppKit
+import Foundation
+import ServiceManagement
+import UserNotifications
+import WidgetKit
+
+struct AccountState {
+    var usage: UsageSnapshot?
+    var lastUpdated: Date?
+    var errorMessage: String?
+    var signedOut = false
+    var nextFetch = Date.distantPast
+}
+
+@MainActor
+final class UsageStore: ObservableObject {
+    @Published private(set) var accounts: [Account]
+    @Published private(set) var states: [UUID: AccountState] = [:]
+    @Published private(set) var historySamples: [HistorySample]
+    @Published var selectedID: UUID {
+        didSet { UserDefaults.standard.set(selectedID.uuidString, forKey: AccountStorage.selectedKey) }
+    }
+    @Published var now = Date()
+    @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @Published var showsCountdown = UserDefaults.standard.bool(forKey: "pacer.showsCountdown") {
+        didSet { UserDefaults.standard.set(showsCountdown, forKey: "pacer.showsCountdown") }
+    }
+    @Published var menuBarShowsHighest = UserDefaults.standard.bool(forKey: "pacer.showsHighest") {
+        didSet { UserDefaults.standard.set(menuBarShowsHighest, forKey: "pacer.showsHighest") }
+    }
+    @Published var alertSettings = AlertSettings.load() {
+        didSet { alertSettings.save() }
+    }
+
+    private let refreshInterval: TimeInterval = 5 * 60
+    private let backoffInterval: TimeInterval = 30 * 60
+    private var sessions: [UUID: WebSession] = [:]
+    private var fetching: Set<UUID> = []
+    private var prompted: Set<UUID> = []
+    private var notified = Set(UserDefaults.standard.stringArray(forKey: "pacer.notified") ?? [])
+    private var ticker: Timer?
+
+    init() {
+        let loaded = AccountStorage.load()
+        accounts = loaded
+        historySamples = HistoryStore.load()
+        let saved = UserDefaults.standard.string(forKey: AccountStorage.selectedKey).flatMap(UUID.init)
+        selectedID = loaded.contains { $0.id == saved } ? saved! : loaded[0].id
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        ticker = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+        tick()
+    }
+
+    // MARK: Derived
+
+    var selected: Account { accounts.first { $0.id == selectedID } ?? accounts[0] }
+    func state(_ id: UUID) -> AccountState { states[id] ?? AccountState() }
+    var selectedState: AccountState { state(selected.id) }
+
+    /// The account the menu bar icon reflects.
+    var displayedAccount: Account {
+        guard menuBarShowsHighest else { return selected }
+        return accounts.max { peak(of: $0) < peak(of: $1) } ?? selected
+    }
+
+    private func peak(of account: Account) -> Double {
+        let usage = state(account.id).usage
+        return [usage?.short, usage?.long].compactMap { $0?.percent }.max() ?? -1
+    }
+
+    var displayedUsage: UsageSnapshot? { state(displayedAccount.id).usage }
+
+    var ringImage: NSImage {
+        RingIcon.image(outer: displayedUsage?.short?.percent, inner: displayedUsage?.long?.percent)
+    }
+
+    /// Time left until the main limit resets, e.g. "2h 14m". Nil when there's no active window.
+    var resetCountdown: String? {
+        guard let reset = displayedUsage?.primary?.resetsAt else { return nil }
+        return Self.countdown(until: reset, from: now)
+    }
+
+    static func countdown(until reset: Date, from now: Date) -> String {
+        let minutes = Int((reset.timeIntervalSince(now) / 60).rounded(.up))
+        guard minutes > 0 else { return "resetting" }
+        let (days, hours, mins) = (minutes / 1440, minutes % 1440 / 60, minutes % 60)
+        if days > 0 { return "\(days)d \(hours)h" }
+        if hours > 0 { return "\(hours)h \(mins)m" }
+        return "\(mins)m"
+    }
+
+    // MARK: Refreshing
+
+    private func tick() {
+        now = .now
+        for account in accounts where !fetching.contains(account.id) && state(account.id).nextFetch <= now {
+            Task { await refresh(account) }
+        }
+    }
+
+    func refreshNow() {
+        for account in accounts { states[account.id, default: AccountState()].nextFetch = .distantPast }
+        tick()
+    }
+
+    private func session(for account: Account) -> WebSession {
+        if let existing = sessions[account.id] { return existing }
+        let created = WebSession(account: account)
+        sessions[account.id] = created
+        return created
+    }
+
+    private func refresh(_ account: Account) async {
+        guard fetching.insert(account.id).inserted else { return }
+        defer { fetching.remove(account.id) }
+        let session = session(for: account)
+        var state = self.state(account.id)
+        let previous = state.usage
+        do {
+            let result = try UsageSnapshot.parse(account.provider, body: try await session.fetchUsageBody())
+            state.usage = result
+            state.lastUpdated = .now
+            state.errorMessage = nil
+            if state.signedOut || session.isSignInVisible { session.hideSignIn() }
+            state.signedOut = false
+            state.nextFetch = .now.addingTimeInterval(refreshInterval)
+            states[account.id] = state
+            record(account, result)
+            notify(account, previous: previous, current: result)
+        } catch {
+            let usageError = error as? UsageError
+            state.errorMessage = usageError?.errorDescription ?? "Couldn't load usage"
+            state.nextFetch = .now.addingTimeInterval(120)
+            switch usageError {
+            case .rateLimited: state.nextFetch = .now.addingTimeInterval(backoffInterval)
+            case .signedOut, .challenge:
+                state.usage = nil
+                state.signedOut = true
+                state.nextFetch = .now.addingTimeInterval(5)   // poll quickly while the user signs in
+                // Only the selected account opens its sign-in window on its own.
+                if account.id == selectedID, !session.isSignInVisible, prompted.insert(account.id).inserted {
+                    session.showSignIn()
+                }
+            default: break
+            }
+            states[account.id] = state
+        }
+        shareWithWidget()
+    }
+
+    private func record(_ account: Account, _ usage: UsageSnapshot) {
+        let sample = HistorySample(t: Date.now.timeIntervalSince1970, account: account.id,
+                                   short: usage.short?.percent, long: usage.long?.percent)
+        historySamples = HistoryStore.appending(historySamples, sample)
+        HistoryStore.save(historySamples)
+    }
+
+    private func notify(_ account: Account, previous: UsageSnapshot?, current: UsageSnapshot) {
+        let alerts = AlertEngine.alerts(label: account.label, accountID: account.id, previous: previous, current: current,
+                                        settings: alertSettings, now: .now, notified: &notified)
+        UserDefaults.standard.set(Array(notified), forKey: "pacer.notified")
+        for alert in alerts {
+            let content = UNMutableNotificationContent()
+            content.title = alert.title
+            content.body = alert.body
+            content.sound = .default
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: alert.id, content: content, trigger: nil))
+        }
+    }
+
+    private func shareWithWidget() {
+        func limit(_ row: LimitRow?) -> WidgetLimit? { row.map { WidgetLimit(title: $0.title, percent: $0.percent, resetsAt: $0.resetsAt) } }
+        let payload = WidgetPayload(accounts: accounts.map { account in
+            let state = state(account.id)
+            return WidgetAccount(id: account.id, label: account.label, short: limit(state.usage?.short),
+                                 long: limit(state.usage?.long), signedOut: state.signedOut)
+        }, updated: .now)
+        guard payload != WidgetShare.read().map({ WidgetPayload(accounts: $0.accounts, updated: payload.updated) }) else { return }
+        WidgetShare.write(payload)
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetShare.kind)
+    }
+
+    // MARK: Accounts
+
+    func select(_ id: UUID) {
+        selectedID = id
+        if state(id).signedOut { session(for: selected).showSignIn() }
+    }
+
+    func signIn(_ account: Account) { session(for: account).showSignIn() }
+
+    func signOut(_ account: Account) {
+        Task {
+            await session(for: account).signOut()
+            states[account.id] = AccountState(usage: nil, lastUpdated: nil, errorMessage: UsageError.signedOut.errorDescription,
+                                              signedOut: true, nextFetch: .now.addingTimeInterval(5))
+            prompted.remove(account.id)
+            shareWithWidget()
+        }
+    }
+
+    func addAccount(provider: Provider, name: String) {
+        let account = Account(provider: provider, name: name.trimmingCharacters(in: .whitespaces), storeID: UUID())
+        accounts.append(account)
+        AccountStorage.save(accounts)
+        selectedID = account.id
+        session(for: account).showSignIn()
+        tick()
+    }
+
+    func removeAccount(_ account: Account) {
+        guard accounts.count > 1 else { return }
+        let session = sessions.removeValue(forKey: account.id)
+        accounts.removeAll { $0.id == account.id }
+        states[account.id] = nil
+        AccountStorage.save(accounts)
+        if selectedID == account.id { selectedID = accounts[0].id }
+        Task { await session?.destroy() }
+        shareWithWidget()
+    }
+
+    func setLaunchAtLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {}
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+}
