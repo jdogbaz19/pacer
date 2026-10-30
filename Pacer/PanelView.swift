@@ -334,7 +334,7 @@ struct SettingsPage: View {
     @ObservedObject var store: UsageStore
     @State private var addingName = ""
     @State private var showsAdd = false
-    @State private var tab = SettingsTab.rings
+    @State private var tab = SettingsTab.menuBar
 
     private static var versionText: String {
         let info = Bundle.main.infoDictionary
