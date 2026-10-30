@@ -53,6 +53,10 @@ enum Provider: String, CaseIterable, Identifiable, Codable {
     case claude = "Claude", chatgpt = "ChatGPT", gemini = "Gemini"
     var id: String { rawValue }
     var isAvailable: Bool { true }
+    /// Services still in beta testing are marked "Beta" wherever you choose or view them.
+    var isBeta: Bool { self != .claude }
+    /// The service's name, with "(Beta)" after it while it is in beta testing.
+    var menuName: String { isBeta ? "\(rawValue) (Beta)" : rawValue }
 }
 
 /// One limit shown in the menu: a percentage used and when it resets.

@@ -54,10 +54,13 @@ struct WelcomeView: View {
             VStack(spacing: 8) {
                 ForEach(Provider.allCases) { provider in
                     Button { store.addAccount(provider: provider, name: "") } label: {
-                        Text("Sign in with \(provider.rawValue)").frame(maxWidth: .infinity)
+                        Text("Sign in with \(provider.menuName)").frame(maxWidth: .infinity)
                     }
                     .controlSize(.large)
                 }
+                Text("ChatGPT and Gemini support is still in beta testing.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Button("Quit Pacer") { NSApplication.shared.terminate(nil) }.buttonStyle(.link).font(.system(size: 12))
         }
@@ -92,7 +95,7 @@ struct AccountChips: View {
             }
             Menu {
                 ForEach(Provider.allCases) { provider in
-                    Button(provider.rawValue) { store.addAccount(provider: provider, name: "") }
+                    Button(provider.menuName) { store.addAccount(provider: provider, name: "") }
                 }
             } label: {
                 Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
@@ -192,6 +195,12 @@ struct OverviewPage: View {
                     if let error = state.errorMessage { Text(error).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) } else { ProgressView() }
                 }
                 .frame(maxWidth: .infinity, minHeight: 150)
+            }
+            if account.provider.isBeta {
+                Label("\(account.provider.rawValue) support is still in beta testing.", systemImage: "testtube.2")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 if let error = state.errorMessage, state.usage != nil { Text(error).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
