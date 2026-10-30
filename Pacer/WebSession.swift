@@ -95,13 +95,20 @@ final class WebSession: NSObject, WKNavigationDelegate {
         webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15"
         window = NSWindow(contentRect: webView.frame, styleMask: [.titled, .closable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = account.name.isEmpty ? spec.title : "\(spec.title) (\(account.name))"
+        window.title = Self.windowTitle(spec, account)
         window.contentView = webView
         window.isReleasedWhenClosed = false
         window.center()
         super.init()
         webView.navigationDelegate = self
     }
+
+    private static func windowTitle(_ spec: ProviderSpec, _ account: Account) -> String {
+        let nickname = account.name.trimmingCharacters(in: .whitespaces)
+        return nickname.isEmpty ? spec.title : "\(spec.title) (\(nickname))"
+    }
+
+    func updateTitle(for account: Account) { window.title = Self.windowTitle(spec, account) }
 
     func showSignIn() {
         if webView.url?.host != spec.host { webView.load(URLRequest(url: spec.loginURL)) }

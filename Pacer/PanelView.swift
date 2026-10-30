@@ -74,6 +74,7 @@ struct AccountChips: View {
                     let selected = account.id == store.selectedID
                     Button { store.select(account.id) } label: {
                         Text(account.label)
+                            .lineLimit(1)
                             .font(.system(size: 12, weight: selected ? .semibold : .regular))
                             .padding(.horizontal, 10).padding(.vertical, 4)
                             .background(Capsule().fill(selected ? Color.accentColor.opacity(0.18) : Color.clear))
@@ -283,8 +284,11 @@ struct SettingsPage: View {
             section("Accounts") {
                 ForEach(store.accounts) { account in
                     HStack {
-                        Text(account.label)
-                        Spacer()
+                        TextField(account.provider.rawValue, text: Binding(
+                            get: { account.name },
+                            set: { store.rename(account, to: $0) }))
+                            .textFieldStyle(.roundedBorder)
+                        Spacer(minLength: 4)
                         if store.state(account.id).signedOut {
                             Button("Sign in") { store.signIn(account) }.buttonStyle(.link)
                         } else {
@@ -299,7 +303,7 @@ struct SettingsPage: View {
                             ForEach(Provider.allCases) { Text($0.rawValue).tag($0) }
                         }
                         .labelsHidden().fixedSize()
-                        TextField("Name (optional)", text: $addingName).textFieldStyle(.roundedBorder)
+                        TextField("Nickname, e.g. Work", text: $addingName).textFieldStyle(.roundedBorder)
                         Button("Add") {
                             store.addAccount(provider: addingProvider, name: addingName)
                             addingName = ""

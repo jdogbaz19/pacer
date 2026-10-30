@@ -218,6 +218,14 @@ final class UsageStore: ObservableObject {
         }
     }
 
+    func rename(_ account: Account, to name: String) {
+        guard let index = accounts.firstIndex(where: { $0.id == account.id }) else { return }
+        accounts[index].name = name
+        AccountStorage.save(accounts)
+        sessions[account.id]?.updateTitle(for: accounts[index])
+        shareWithWidget()
+    }
+
     func addAccount(provider: Provider, name: String) {
         // The first account of a service uses the app's default web storage; extra ones get their own.
         let hasDefault = accounts.contains { $0.provider == provider && $0.storeID == nil }

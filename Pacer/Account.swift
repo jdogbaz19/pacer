@@ -8,7 +8,11 @@ struct Account: Codable, Identifiable, Equatable {
     var name: String
     var storeID: UUID?
 
-    var label: String { name.isEmpty ? provider.rawValue : "\(provider.rawValue) · \(name)" }
+    /// What the account is called everywhere: its nickname (e.g. "Claude Work"), or the service name if none is set.
+    var label: String {
+        let nickname = name.trimmingCharacters(in: .whitespaces)
+        return nickname.isEmpty ? provider.rawValue : nickname
+    }
 }
 
 enum AccountStorage {
