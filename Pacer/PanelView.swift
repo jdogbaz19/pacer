@@ -11,21 +11,52 @@ struct PanelView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            AccountChips(store: store)
-            Picker("", selection: $page) {
-                ForEach(Page.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            switch page {
-            case .overview: OverviewPage(store: store)
-            case .history: HistoryPage(store: store)
-            case .settings: SettingsPage(store: store)
+        Group {
+            if store.accounts.isEmpty {
+                WelcomeView(store: store)
+            } else {
+                VStack(spacing: 12) {
+                    AccountChips(store: store)
+                    Picker("", selection: $page) {
+                        ForEach(Page.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    switch page {
+                    case .overview: OverviewPage(store: store)
+                    case .history: HistoryPage(store: store)
+                    case .settings: SettingsPage(store: store)
+                    }
+                }
             }
         }
         .padding(14)
         .frame(width: 320)
+    }
+}
+
+struct WelcomeView: View {
+    @ObservedObject var store: UsageStore
+
+    var body: some View {
+        VStack(spacing: 14) {
+            RingsView(outer: 60, inner: 25).frame(width: 90, height: 90).opacity(0.85)
+            VStack(spacing: 4) {
+                Text("Welcome to Pacer").font(.system(size: 17, weight: .medium))
+                Text("Choose a service to sign in to. You can add more later.")
+                    .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            VStack(spacing: 8) {
+                ForEach(Provider.allCases) { provider in
+                    Button { store.addAccount(provider: provider, name: "") } label: {
+                        Text("Sign in with \(provider.rawValue)").frame(maxWidth: .infinity)
+                    }
+                    .controlSize(.large)
+                }
+            }
+            Button("Quit Pacer") { NSApplication.shared.terminate(nil) }.buttonStyle(.link).font(.system(size: 12))
+        }
+        .padding(.vertical, 6)
     }
 }
 
@@ -46,6 +77,15 @@ struct AccountChips: View {
                     }
                     .buttonStyle(.plain)
                 }
+                Menu {
+                    ForEach(Provider.allCases) { provider in
+                        Button(provider.rawValue) { store.addAccount(provider: provider, name: "") }
+                    }
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 11, weight: .medium))
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+                .help("Add an account")
             }
         }
     }
@@ -55,7 +95,7 @@ struct OverviewPage: View {
     @ObservedObject var store: UsageStore
 
     var body: some View {
-        let account = store.selected
+        let account = store.selected ?? store.accounts[0]
         let state = store.selectedState
         VStack(spacing: 12) {
             if state.signedOut {
@@ -139,7 +179,7 @@ struct HistoryPage: View {
     @ObservedObject var store: UsageStore
 
     var body: some View {
-        let peaks = HistoryStore.dailyPeaks(store.historySamples, account: store.selected.id, now: store.now)
+        let peaks = HistoryStore.dailyPeaks(store.historySamples, account: store.selected?.id ?? UUID(), now: store.now)
         let summary = HistoryStore.summary(peaks)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -246,9 +286,7 @@ struct SettingsPage: View {
                         } else {
                             Button("Sign out") { store.signOut(account) }.buttonStyle(.link)
                         }
-                        if store.accounts.count > 1 {
-                            Button("Remove") { store.removeAccount(account) }.buttonStyle(.link).foregroundStyle(.red)
-                        }
+                        Button("Remove") { store.removeAccount(account) }.buttonStyle(.link).foregroundStyle(.red)
                     }
                 }
                 if showsAdd {

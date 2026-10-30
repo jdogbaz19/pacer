@@ -16,8 +16,7 @@ enum AccountStorage {
 
     static func load() -> [Account] {
         guard let data = UserDefaults.standard.data(forKey: accountsKey),
-              let accounts = try? JSONDecoder().decode([Account].self, from: data), !accounts.isEmpty
-        else { return [Account(provider: .claude, name: "")] }
+              let accounts = try? JSONDecoder().decode([Account].self, from: data) else { return [] }
         return accounts
     }
 

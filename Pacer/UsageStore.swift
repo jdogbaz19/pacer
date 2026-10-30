@@ -17,8 +17,8 @@ final class UsageStore: ObservableObject {
     @Published private(set) var accounts: [Account]
     @Published private(set) var states: [UUID: AccountState] = [:]
     @Published private(set) var historySamples: [HistorySample]
-    @Published var selectedID: UUID {
-        didSet { UserDefaults.standard.set(selectedID.uuidString, forKey: AccountStorage.selectedKey) }
+    @Published var selectedID: UUID? {
+        didSet { UserDefaults.standard.set(selectedID?.uuidString, forKey: AccountStorage.selectedKey) }
     }
     @Published var now = Date()
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -45,7 +45,7 @@ final class UsageStore: ObservableObject {
         accounts = loaded
         historySamples = HistoryStore.load()
         let saved = UserDefaults.standard.string(forKey: AccountStorage.selectedKey).flatMap(UUID.init)
-        selectedID = loaded.contains { $0.id == saved } ? saved! : loaded[0].id
+        selectedID = loaded.first { $0.id == saved }?.id ?? loaded.first?.id
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         ticker = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
@@ -55,12 +55,12 @@ final class UsageStore: ObservableObject {
 
     // MARK: Derived
 
-    var selected: Account { accounts.first { $0.id == selectedID } ?? accounts[0] }
+    var selected: Account? { accounts.first { $0.id == selectedID } ?? accounts.first }
     func state(_ id: UUID) -> AccountState { states[id] ?? AccountState() }
-    var selectedState: AccountState { state(selected.id) }
+    var selectedState: AccountState { selected.map { state($0.id) } ?? AccountState() }
 
     /// The account the menu bar icon reflects.
-    var displayedAccount: Account {
+    var displayedAccount: Account? {
         guard menuBarShowsHighest else { return selected }
         return accounts.max { peak(of: $0) < peak(of: $1) } ?? selected
     }
@@ -70,7 +70,7 @@ final class UsageStore: ObservableObject {
         return [usage?.short, usage?.long].compactMap { $0?.percent }.max() ?? -1
     }
 
-    var displayedUsage: UsageSnapshot? { state(displayedAccount.id).usage }
+    var displayedUsage: UsageSnapshot? { displayedAccount.flatMap { state($0.id).usage } }
 
     var ringImage: NSImage {
         RingIcon.image(outer: displayedUsage?.short?.percent, inner: displayedUsage?.long?.percent)
@@ -186,7 +186,7 @@ final class UsageStore: ObservableObject {
 
     func select(_ id: UUID) {
         selectedID = id
-        if state(id).signedOut { session(for: selected).showSignIn() }
+        if state(id).signedOut, let account = selected { session(for: account).showSignIn() }
     }
 
     func signIn(_ account: Account) { session(for: account).showSignIn() }
@@ -202,7 +202,10 @@ final class UsageStore: ObservableObject {
     }
 
     func addAccount(provider: Provider, name: String) {
-        let account = Account(provider: provider, name: name.trimmingCharacters(in: .whitespaces), storeID: UUID())
+        // The first account of a service uses the app's default web storage; extra ones get their own.
+        let hasDefault = accounts.contains { $0.provider == provider && $0.storeID == nil }
+        let account = Account(provider: provider, name: name.trimmingCharacters(in: .whitespaces),
+                              storeID: hasDefault ? UUID() : nil)
         accounts.append(account)
         AccountStorage.save(accounts)
         selectedID = account.id
@@ -211,12 +214,11 @@ final class UsageStore: ObservableObject {
     }
 
     func removeAccount(_ account: Account) {
-        guard accounts.count > 1 else { return }
         let session = sessions.removeValue(forKey: account.id)
         accounts.removeAll { $0.id == account.id }
         states[account.id] = nil
         AccountStorage.save(accounts)
-        if selectedID == account.id { selectedID = accounts[0].id }
+        if selectedID == account.id { selectedID = accounts.first?.id }
         Task { await session?.destroy() }
         shareWithWidget()
     }
