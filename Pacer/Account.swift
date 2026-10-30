@@ -7,6 +7,8 @@ struct Account: Codable, Identifiable, Equatable {
     var provider: Provider
     var name: String
     var storeID: UUID?
+    /// Gemini only: which model group of the usage page to show. Nil means the first one.
+    var geminiGroup: String?
 
     /// What the account is called everywhere: its nickname (e.g. "Claude Work"), or the service name if none is set.
     var label: String {

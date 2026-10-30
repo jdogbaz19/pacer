@@ -8,15 +8,21 @@ struct AlertSettings: Codable, Equatable {
     var quietEndHour = 7
     var shortOnly = false
 
-    static let key = "pacer.alertSettings"
+    static let key = "pacer.alertSettings", perProviderKey = "pacer.alertSettingsByProvider"
 
-    static func load() -> AlertSettings {
-        guard let data = UserDefaults.standard.data(forKey: key),
-              let settings = try? JSONDecoder().decode(AlertSettings.self, from: data) else { return AlertSettings() }
-        return settings
+    /// Settings per service. Anyone who set alerts before this was per service keeps them for every service.
+    static func loadAll() -> [String: AlertSettings] {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: perProviderKey),
+           let all = try? JSONDecoder().decode([String: AlertSettings].self, from: data) { return all }
+        guard let data = defaults.data(forKey: key), let old = try? JSONDecoder().decode(AlertSettings.self, from: data)
+        else { return [:] }
+        return Dictionary(uniqueKeysWithValues: Provider.allCases.map { ($0.rawValue, old) })
     }
 
-    func save() { UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: Self.key) }
+    static func saveAll(_ all: [String: AlertSettings]) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(all), forKey: perProviderKey)
+    }
 }
 
 struct PacerAlert: Equatable {
@@ -69,5 +75,17 @@ enum AlertEngine {
         // Keep the de-duplication set from growing forever.
         if notified.count > 80 { notified = Set(notified.sorted().suffix(60)) }
         return result
+    }
+}
+
+enum RingPaletteStorage {
+    static let key = "pacer.ringPalettes"
+
+    static func load() -> [String: RingPalette] {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([String: RingPalette].self, from: $0) } ?? [:]
+    }
+
+    static func save(_ palettes: [String: RingPalette]) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(palettes), forKey: key)
     }
 }

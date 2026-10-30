@@ -48,23 +48,42 @@ extension Provider {
             ProviderSpec(host: "gemini.google.com", loginURL: URL(string: "https://gemini.google.com/usage")!,
                          title: "Sign in to Gemini", dataNames: ["google", "gemini", "gstatic"],
                          pageURL: URL(string: "https://gemini.google.com/usage")!, script: """
+            const seen = /\\d+(?:\\.\\d+)?%\\s*(?:used|left|remaining)/i;
             for (let i = 0; i < 40; i++) {
-              if (/\\d+%\\s*used/.test(document.body.innerText)) break;
+              if (seen.test(document.body.innerText)) break;
               await new Promise(r => setTimeout(r, 250));
             }
             const t = document.body.innerText;
-            if (!/\\d+%\\s*used/.test(t)) return JSON.stringify({status: /Sign in/i.test(t) ? 401 : 0});
-            const block = (name) => {
-              const i = t.indexOf(name);
-              if (i < 0) return null;
-              const rest = t.slice(i + name.length);
-              const next = rest.search(/Current usage|Weekly limit/);
-              const b = next >= 0 ? rest.slice(0, next) : rest;
-              const p = b.match(/(\\d+(?:\\.\\d+)?)%\\s*used/);
-              const r = b.match(/Resets\\s+([^\\n]+)/);
-              return p ? {percent: parseFloat(p[1]), reset: r ? r[1].trim() : null} : null;
-            };
-            return JSON.stringify({status: 200, body: JSON.stringify({current: block('Current usage'), weekly: block('Weekly limit')})});
+            if (!seen.test(t)) return JSON.stringify({status: /Sign in/i.test(t) ? 401 : 0});
+            const lines = t.split('\\n').map(s => s.trim()).filter(Boolean);
+            const labelRe = /^(Current usage|Weekly limit|\\d+\\s*-?\\s*h(?:our)?s?\\s+limit)\\b(.*)$/i;
+            const pctRe = /(\\d+(?:\\.\\d+)?)%\\s*(used|left|remaining)/i;
+            const resetRe = /Resets\\s+(.+)/i;
+            const groups = [];
+            let cur = null;
+            for (let i = 0; i < lines.length; i++) {
+              const m = lines[i].match(labelRe);
+              if (!m) continue;
+              const prev = lines[i - 1];
+              if (prev && !labelRe.test(prev) && !pctRe.test(prev) && !resetRe.test(prev) && prev !== 'Usage') {
+                cur = {name: prev, limits: []};
+                groups.push(cur);
+              } else if (!cur) {
+                cur = {name: 'Usage', limits: []};
+                groups.push(cur);
+              }
+              let percent = null, reset = null;
+              const chunk = [m[2], ...lines.slice(i + 1, i + 4)];
+              for (const c of chunk) {
+                if (labelRe.test(c)) break;
+                const p = c.match(pctRe);
+                if (p && percent === null) percent = /used/i.test(p[2]) ? parseFloat(p[1]) : 100 - parseFloat(p[1]);
+                const r = c.match(resetRe);
+                if (r && reset === null) reset = r[1].trim();
+              }
+              if (percent !== null) cur.limits.push({label: m[1], percent: percent, reset: reset});
+            }
+            return JSON.stringify({status: 200, body: JSON.stringify({groups: groups.filter(g => g.limits.length)})});
             """)
         }
     }

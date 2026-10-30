@@ -68,6 +68,9 @@ struct UsageSnapshot {
     var short: LimitRow?
     var long: LimitRow?
     var extras: [LimitRow] = []
+    /// Gemini only: the model groups the usage page lists, and which one `short`/`long` come from.
+    var groups: [String] = []
+    var group: String?
 
     /// The window whose reset time is shown as the countdown.
     var primary: LimitRow? { short ?? long }
@@ -77,11 +80,11 @@ struct UsageSnapshot {
         self.short = short; self.long = long; self.extras = extras
     }
 
-    static func parse(_ provider: Provider, body: String) throws -> UsageSnapshot {
+    static func parse(_ provider: Provider, body: String, group: String? = nil) throws -> UsageSnapshot {
         switch provider {
         case .claude: return try claude(Data(body.utf8))
         case .chatgpt: return try chatgpt(Data(body.utf8))
-        case .gemini: return try gemini(Data(body.utf8))
+        case .gemini: return try gemini(Data(body.utf8), group: group)
         }
     }
 
@@ -147,23 +150,45 @@ struct UsageSnapshot {
 }
 
 extension UsageSnapshot {
-    private struct GeminiLimit: Decodable { let percent: Double; let reset: String? }
-    private struct GeminiPage: Decodable { let current: GeminiLimit?; let weekly: GeminiLimit? }
+    private struct GeminiLimit: Decodable { let label: String; let percent: Double; let reset: String? }
+    private struct GeminiGroup: Decodable { let name: String; let limits: [GeminiLimit] }
+    private struct GeminiPage: Decodable { let groups: [GeminiGroup] }
 
-    /// Reads the text of gemini.google.com/usage: "Current usage" (outer ring) and "Weekly limit" (inner ring).
-    static func gemini(_ data: Data, now: Date = .now) throws -> UsageSnapshot {
-        guard let page = try? JSONDecoder().decode(GeminiPage.self, from: data),
-              page.current != nil || page.weekly != nil else { throw UsageError.unexpected }
-        func row(_ title: String, _ limit: GeminiLimit?) -> LimitRow? {
-            limit.map { LimitRow(title: title, percent: $0.percent, resetsAt: $0.reset.flatMap { geminiResetDate($0, now: now) }) }
+    /// Reads the text of gemini.google.com/usage. The page splits limits into model groups (e.g. "Gemini Models"),
+    /// each with a 5-hour and a weekly limit; `group` picks which one drives the rings (the first when nil or unknown).
+    static func gemini(_ data: Data, group: String? = nil, now: Date = .now) throws -> UsageSnapshot {
+        guard let page = try? JSONDecoder().decode(GeminiPage.self, from: data), let first = page.groups.first
+        else { throw UsageError.unexpected }
+        let chosen = page.groups.first { $0.name == group } ?? first
+        func row(_ limit: GeminiLimit?) -> LimitRow? {
+            guard let limit else { return nil }
+            let weekly = limit.label.lowercased().contains("weekly")
+            let fiveHour = limit.label.lowercased().hasPrefix("5")
+            return LimitRow(title: weekly ? "Weekly limit" : fiveHour ? "5-hour limit" : limit.label, percent: limit.percent,
+                            resetsAt: limit.reset.flatMap { geminiResetDate($0, now: now) },
+                            windowSeconds: weekly ? 7 * 86_400 : fiveHour ? 5 * 3600 : nil)
         }
-        return UsageSnapshot(short: row("Current usage", page.current), long: row("Weekly limit", page.weekly))
+        let long = chosen.limits.first { $0.label.lowercased().contains("weekly") }
+        let short = chosen.limits.first { !$0.label.lowercased().contains("weekly") }
+        var snapshot = UsageSnapshot(short: row(short), long: row(long))
+        snapshot.groups = page.groups.map(\.name)
+        snapshot.group = chosen.name
+        return snapshot
     }
 
     /// Parses "at 11:50 PM" (next occurrence) or "Nov 3 at 10:50 AM" (next occurrence, this or next year).
     static func geminiResetDate(_ text: String, now: Date = .now, calendar: Calendar = .current) -> Date? {
         var s = text.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
             .trimmingCharacters(in: .whitespaces)
+        if s.lowercased().hasPrefix("in ") {
+            // "in 6d 22h", "in 3h 28m", "in 37m"
+            var seconds = 0.0
+            for match in s.matches(of: /(\d+)\s*([dhm])/) {
+                let n = Double(match.1) ?? 0
+                seconds += n * (match.2 == "d" ? 86_400 : match.2 == "h" ? 3600 : 60)
+            }
+            return seconds > 0 ? now.addingTimeInterval(seconds) : nil
+        }
         if s.lowercased().hasPrefix("at ") { s = String(s.dropFirst(3)) }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")

@@ -111,8 +111,14 @@ struct OverviewPage: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 150)
             } else if let usage = state.usage {
+                if usage.groups.count > 1 {
+                    Picker("", selection: Binding(get: { usage.group ?? "" }, set: { store.setGeminiGroup(account, to: $0) })) {
+                        ForEach(usage.groups, id: \.self) { Text($0).tag($0) }
+                    }
+                    .labelsHidden()
+                }
                 ZStack {
-                    RingsView(outer: usage.short?.percent, inner: usage.long?.percent)
+                    RingsView(outer: usage.short?.percent, inner: usage.long?.percent, palette: store.palette(for: account.provider))
                     if let reset = usage.primary?.resetsAt {
                         VStack(spacing: 0) {
                             Text(UsageStore.countdown(until: reset, from: store.now)).font(.system(size: 20, weight: .medium))
@@ -125,7 +131,9 @@ struct OverviewPage: View {
                 VStack(spacing: 6) {
                     ForEach(usage.rows, id: \.title) { row in
                         HStack {
-                            Circle().fill(levelColor(row.percent)).frame(width: 8, height: 8)
+                            Circle().fill(levelColor(row.percent, base: row.title == usage.long?.title && usage.short != nil
+                                                     ? store.palette(for: account.provider).innerColor
+                                                     : store.palette(for: account.provider).outerColor)).frame(width: 8, height: 8)
                             Text(row.title)
                             Spacer()
                             Text("\(Int(row.percent.rounded()))%").fontWeight(.medium)
@@ -234,7 +242,6 @@ struct HistoryPage: View {
 
 struct SettingsPage: View {
     @ObservedObject var store: UsageStore
-    @State private var addingProvider = Provider.claude
     @State private var addingName = ""
     @State private var showsAdd = false
 
@@ -248,13 +255,22 @@ struct SettingsPage: View {
     private static let thresholdChoices = [50, 60, 70, 75, 80, 85, 90, 95, 100]
 
     var body: some View {
+        let provider = store.selected?.provider ?? .claude
+        let alerts = store.alertsBinding(provider)
+        let palette = store.paletteBinding(provider)
         VStack(alignment: .leading, spacing: 12) {
-            section("Alerts") {
+            section("\(provider.rawValue) rings") {
+                swatchRow("Outer ring", selection: palette.outer)
+                swatchRow("Inner ring", selection: palette.inner)
+                Text("Rings turn orange, then red, as the limit fills.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            section("\(provider.rawValue) alerts") {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Warn me at")
                     HStack {
-                        ForEach(store.alertSettings.thresholds.sorted(), id: \.self) { value in
-                            Button { store.alertSettings.thresholds.removeAll { $0 == value } } label: {
+                        ForEach(alerts.wrappedValue.thresholds.sorted(), id: \.self) { value in
+                            Button { alerts.wrappedValue.thresholds.removeAll { $0 == value } } label: {
                                 Text("\(value)% ✕").font(.system(size: 11)).lineLimit(1).fixedSize()
                                     .padding(.horizontal, 7).padding(.vertical, 2)
                                     .background(Capsule().fill(Color.accentColor.opacity(0.18)))
@@ -262,35 +278,37 @@ struct SettingsPage: View {
                             .buttonStyle(.plain)
                         }
                         Menu("+") {
-                            ForEach(Self.thresholdChoices.filter { !store.alertSettings.thresholds.contains($0) }, id: \.self) { value in
-                                Button("\(value)%") { store.alertSettings.thresholds.append(value) }
+                            ForEach(Self.thresholdChoices.filter { !alerts.wrappedValue.thresholds.contains($0) }, id: \.self) { value in
+                                Button("\(value)%") { alerts.wrappedValue.thresholds.append(value) }
                             }
                         }
                         .menuStyle(.borderlessButton).fixedSize()
                         Spacer(minLength: 0)
                     }
                 }
-                Toggle("Tell me when my limit resets", isOn: $store.alertSettings.notifyOnReset)
-                Toggle("Only alert for the short limit", isOn: $store.alertSettings.shortOnly)
-                Toggle("Quiet hours", isOn: $store.alertSettings.quietEnabled)
-                if store.alertSettings.quietEnabled {
+                Toggle("Tell me when my limit resets", isOn: alerts.notifyOnReset)
+                Toggle("Only alert for the short limit", isOn: alerts.shortOnly)
+                Toggle("Quiet hours", isOn: alerts.quietEnabled)
+                if alerts.wrappedValue.quietEnabled {
                     HStack {
-                        hourPicker($store.alertSettings.quietStartHour)
+                        hourPicker(alerts.quietStartHour)
                         Text("to")
-                        hourPicker($store.alertSettings.quietEndHour)
+                        hourPicker(alerts.quietEndHour)
                     }
                 }
             }
             section("Menu bar") {
-                Toggle("Show 5-hour session % (Claude only)", isOn: $store.showsSessionPercent)
+                if provider == .claude {
+                    Toggle("Show 5-hour session %", isOn: $store.showsSessionPercent)
+                }
                 Toggle("Show reset time next to the rings", isOn: $store.showsCountdown)
                 if store.accounts.count > 1 {
                     Toggle("Show the busiest account", isOn: $store.menuBarShowsHighest)
                 }
                 Toggle("Launch at login", isOn: Binding(get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) }))
             }
-            section("Accounts") {
-                ForEach(store.accounts) { account in
+            section("\(provider.rawValue) accounts") {
+                ForEach(store.accounts.filter { $0.provider == provider }) { account in
                     HStack {
                         TextField(account.provider.rawValue, text: Binding(
                             get: { account.name },
@@ -307,19 +325,15 @@ struct SettingsPage: View {
                 }
                 if showsAdd {
                     HStack {
-                        Picker("", selection: $addingProvider) {
-                            ForEach(Provider.allCases) { Text($0.rawValue).tag($0) }
-                        }
-                        .labelsHidden().fixedSize()
                         TextField("Nickname, e.g. Work", text: $addingName).textFieldStyle(.roundedBorder)
                         Button("Add") {
-                            store.addAccount(provider: addingProvider, name: addingName)
+                            store.addAccount(provider: provider, name: addingName)
                             addingName = ""
                             showsAdd = false
                         }
                     }
                 } else {
-                    Button("Add account…") { showsAdd = true }.buttonStyle(.link)
+                    Button("Add \(provider.rawValue) account…") { showsAdd = true }.buttonStyle(.link)
                 }
             }
             HStack {
@@ -331,6 +345,21 @@ struct SettingsPage: View {
         }
         .font(.system(size: 13))
         .toggleStyle(WrappingToggleStyle())
+    }
+
+    private func swatchRow(_ title: String, selection: Binding<String>) -> some View {
+        HStack(spacing: 6) {
+            Text(title).frame(width: 74, alignment: .leading)
+            ForEach(RingPalette.swatches, id: \.hex) { swatch in
+                Button { selection.wrappedValue = swatch.hex } label: {
+                    Circle().fill(Color(nsColor: NSColor(hex: swatch.hex))).frame(width: 18, height: 18)
+                        .overlay(Circle().strokeBorder(Color.primary, lineWidth: selection.wrappedValue == swatch.hex ? 2 : 0).padding(-3))
+                }
+                .buttonStyle(.plain)
+                .help(swatch.name)
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     private func hourPicker(_ binding: Binding<Int>) -> some View {

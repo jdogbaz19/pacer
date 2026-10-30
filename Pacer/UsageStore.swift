@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import ServiceManagement
 import UserNotifications
 import WidgetKit
@@ -32,14 +33,15 @@ final class UsageStore: ObservableObject {
     @Published var menuBarShowsHighest = UserDefaults.standard.bool(forKey: "pacer.showsHighest") {
         didSet { UserDefaults.standard.set(menuBarShowsHighest, forKey: "pacer.showsHighest") }
     }
-    @Published var alertSettings = AlertSettings.load() {
-        didSet { alertSettings.save() }
-    }
+    /// Alert and ring-color settings are kept separately for each service.
+    @Published private(set) var alertSettings = AlertSettings.loadAll()
+    @Published private(set) var palettes = RingPaletteStorage.load()
 
     /// Check every minute while usage is moving, then back off one step per unchanged check.
     private let refreshSteps: [TimeInterval] = [60, 120, 300, 600, 900]
     private let backoffInterval: TimeInterval = 30 * 60
     private var sessions: [UUID: WebSession] = [:]
+    private var bodies: [UUID: String] = [:]
     private var fetching: Set<UUID> = []
     private var prompted: Set<UUID> = []
     private var refetch: Set<UUID> = []
@@ -57,6 +59,26 @@ final class UsageStore: ObservableObject {
             Task { @MainActor in self?.tick() }
         }
         tick()
+    }
+
+    // MARK: Per-service settings
+
+    func alerts(for provider: Provider) -> AlertSettings { alertSettings[provider.rawValue] ?? AlertSettings() }
+    func palette(for provider: Provider) -> RingPalette { palettes[provider.rawValue] ?? RingPalette() }
+
+    func alertsBinding(_ provider: Provider) -> Binding<AlertSettings> {
+        Binding(get: { self.alerts(for: provider) }, set: {
+            self.alertSettings[provider.rawValue] = $0
+            AlertSettings.saveAll(self.alertSettings)
+        })
+    }
+
+    func paletteBinding(_ provider: Provider) -> Binding<RingPalette> {
+        Binding(get: { self.palette(for: provider) }, set: {
+            self.palettes[provider.rawValue] = $0
+            RingPaletteStorage.save(self.palettes)
+            self.shareWithWidget()
+        })
     }
 
     // MARK: Derived
@@ -79,7 +101,8 @@ final class UsageStore: ObservableObject {
     var displayedUsage: UsageSnapshot? { displayedAccount.flatMap { state($0.id).usage } }
 
     var ringImage: NSImage {
-        RingIcon.image(outer: displayedUsage?.short?.percent, inner: displayedUsage?.long?.percent)
+        RingIcon.image(outer: displayedUsage?.short?.percent, inner: displayedUsage?.long?.percent,
+                       palette: displayedAccount.map { palette(for: $0.provider) } ?? RingPalette())
     }
 
     /// The 5-hour session percentage, e.g. "42%". Claude only; nil for other services.
@@ -147,7 +170,9 @@ final class UsageStore: ObservableObject {
         var state = self.state(account.id)
         let previous = state.usage
         do {
-            let result = try UsageSnapshot.parse(account.provider, body: try await session.fetchUsageBody())
+            let body = try await session.fetchUsageBody()
+            let result = try UsageSnapshot.parse(account.provider, body: body, group: accounts.first { $0.id == account.id }?.geminiGroup)
+            bodies[account.id] = body
             state.usage = result
             state.lastUpdated = .now
             state.errorMessage = nil
@@ -191,7 +216,7 @@ final class UsageStore: ObservableObject {
 
     private func notify(_ account: Account, previous: UsageSnapshot?, current: UsageSnapshot) {
         let alerts = AlertEngine.alerts(label: account.label, accountID: account.id, previous: previous, current: current,
-                                        settings: alertSettings, now: .now, notified: &notified)
+                                        settings: alerts(for: account.provider), now: .now, notified: &notified)
         UserDefaults.standard.set(Array(notified), forKey: "pacer.notified")
         for alert in alerts {
             let content = UNMutableNotificationContent()
@@ -207,7 +232,8 @@ final class UsageStore: ObservableObject {
         let payload = WidgetPayload(accounts: accounts.map { account in
             let state = state(account.id)
             return WidgetAccount(id: account.id, label: account.label, short: limit(state.usage?.short),
-                                 long: limit(state.usage?.long), signedOut: state.signedOut)
+                                 long: limit(state.usage?.long), signedOut: state.signedOut,
+                                 palette: palette(for: account.provider))
         }, updated: .now)
         guard payload != WidgetShare.read().map({ WidgetPayload(accounts: $0.accounts, updated: payload.updated) }) else { return }
         WidgetShare.write(payload)
@@ -229,6 +255,17 @@ final class UsageStore: ObservableObject {
             states[account.id] = AccountState(usage: nil, lastUpdated: nil, errorMessage: UsageError.signedOut.errorDescription,
                                               signedOut: true, nextFetch: .now.addingTimeInterval(5))
             prompted.remove(account.id)
+            shareWithWidget()
+        }
+    }
+
+    /// Switches which Gemini model group is shown, using the last page read instead of loading it again.
+    func setGeminiGroup(_ account: Account, to name: String) {
+        guard let index = accounts.firstIndex(where: { $0.id == account.id }) else { return }
+        accounts[index].geminiGroup = name
+        AccountStorage.save(accounts)
+        if let body = bodies[account.id], let usage = try? UsageSnapshot.parse(account.provider, body: body, group: name) {
+            states[account.id, default: AccountState()].usage = usage
             shareWithWidget()
         }
     }
@@ -257,6 +294,7 @@ final class UsageStore: ObservableObject {
         let session = sessions.removeValue(forKey: account.id)
         accounts.removeAll { $0.id == account.id }
         states[account.id] = nil
+        bodies[account.id] = nil
         AccountStorage.save(accounts)
         if selectedID == account.id { selectedID = accounts.first?.id }
         Task { await session?.destroy() }

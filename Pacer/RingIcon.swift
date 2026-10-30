@@ -4,19 +4,19 @@ import AppKit
 /// Colored by level (green, orange, red). Not a template image, so the track is a translucent gray
 /// that reads on both light and dark menu bars.
 enum RingIcon {
-    static func image(outer: Double?, inner: Double?) -> NSImage {
+    static func image(outer: Double?, inner: Double?, palette: RingPalette = RingPalette()) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { rect in
             let center = NSPoint(x: rect.midX, y: rect.midY)
-            drawRing(center: center, radius: 7.5, fraction: outer)
-            drawRing(center: center, radius: 4.0, fraction: inner)
+            drawRing(center: center, radius: 7.5, fraction: outer, base: palette.outerColor)
+            drawRing(center: center, radius: 4.0, fraction: inner, base: palette.innerColor)
             return true
         }
         image.isTemplate = false
         return image
     }
 
-    private static func drawRing(center: NSPoint, radius: CGFloat, fraction: Double?) {
+    private static func drawRing(center: NSPoint, radius: CGFloat, fraction: Double?, base: NSColor) {
         let width: CGFloat = 2
         let track = NSBezierPath()
         track.appendArc(withCenter: center, radius: radius, startAngle: 0, endAngle: 360)
@@ -33,9 +33,7 @@ enum RingIcon {
                       endAngle: 90 - 360 * clamped, clockwise: true)
         arc.lineWidth = width
         arc.lineCapStyle = .round
-        color(for: clamped * 100).setStroke()
+        Level.color(for: clamped * 100, base: base).setStroke()
         arc.stroke()
     }
-
-    private static func color(for percent: Double) -> NSColor { Level.color(for: percent) }
 }

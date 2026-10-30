@@ -36,6 +36,7 @@ private func percentText(_ value: Double) -> String { "\(Int(value.rounded()))%"
 struct BarRow: View {
     let title: String
     let limit: WidgetLimit?
+    var base = Level.defaultBase
 
     var body: some View {
         if let limit {
@@ -48,7 +49,7 @@ struct BarRow: View {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.primary.opacity(0.12))
-                        Capsule().fill(levelColor(limit.percent)).frame(width: geo.size.width * min(limit.percent, 100) / 100)
+                        Capsule().fill(levelColor(limit.percent, base: base)).frame(width: geo.size.width * min(limit.percent, 100) / 100)
                     }
                 }
                 .frame(height: 6)
@@ -63,7 +64,7 @@ struct SmallView: View {
     var body: some View {
         if let account, !account.signedOut, account.short != nil || account.long != nil {
             VStack(spacing: 6) {
-                RingsView(outer: account.short?.percent, inner: account.long?.percent).frame(width: 84, height: 84)
+                RingsView(outer: account.short?.percent, inner: account.long?.percent, palette: account.palette ?? RingPalette()).frame(width: 84, height: 84)
                 if let text = resetText(account.short ?? account.long) {
                     text.font(.system(size: 11)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
@@ -89,7 +90,8 @@ struct UsageWidgetView: View {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(accounts.prefix(3)) { account in
                     if account.signedOut { Text("\(account.label): signed out").font(.system(size: 12)).foregroundStyle(.secondary) }
-                    else { BarRow(title: account.label, limit: account.short ?? account.long) }
+                    else { BarRow(title: account.label, limit: account.short ?? account.long,
+                                    base: (account.short == nil ? account.palette?.innerColor : account.palette?.outerColor) ?? Level.defaultBase) }
                 }
                 if accounts.isEmpty { Text("Open Pacer to start").font(.system(size: 12)).foregroundStyle(.secondary) }
                 Spacer(minLength: 0)
@@ -100,8 +102,8 @@ struct UsageWidgetView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(account.label).font(.system(size: 13, weight: .medium))
                         if account.signedOut { Text("Signed out").font(.system(size: 12)).foregroundStyle(.secondary) }
-                        BarRow(title: account.short?.title ?? "", limit: account.short)
-                        BarRow(title: account.long?.title ?? "", limit: account.long)
+                        BarRow(title: account.short?.title ?? "", limit: account.short, base: account.palette?.outerColor ?? Level.defaultBase)
+                        BarRow(title: account.long?.title ?? "", limit: account.long, base: account.palette?.innerColor ?? Level.defaultBase)
                     }
                 }
                 Spacer(minLength: 0)

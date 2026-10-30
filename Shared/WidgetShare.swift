@@ -13,6 +13,7 @@ struct WidgetAccount: Codable, Equatable, Identifiable {
     var short: WidgetLimit?
     var long: WidgetLimit?
     var signedOut: Bool
+    var palette: RingPalette?
 }
 
 struct WidgetPayload: Codable, Equatable {
