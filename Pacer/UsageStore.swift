@@ -44,6 +44,10 @@ final class UsageStore: ObservableObject {
     @Published var menuBarShowsHighest = UserDefaults.standard.bool(forKey: "pacer.showsHighest") {
         didSet { UserDefaults.standard.set(menuBarShowsHighest, forKey: "pacer.showsHighest") }
     }
+    /// Glow rings and show a red dot in the menu bar when an account is at 85% or more.
+    @Published var pulseNearLimit = UserDefaults.standard.object(forKey: "pacer.pulseNearLimit") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(pulseNearLimit, forKey: "pacer.pulseNearLimit") }
+    }
     /// Alert and ring-color settings are kept separately for each service.
     @Published private(set) var alertSettings = AlertSettings.loadAll()
     @Published private(set) var palettes = RingPaletteStorage.load()
@@ -114,9 +118,12 @@ final class UsageStore: ObservableObject {
 
     var displayedUsage: UsageSnapshot? { displayedAccount.flatMap { state($0.id).usage } }
 
+    func isNearLimit(_ account: Account) -> Bool { !state(account.id).signedOut && peak(of: account) >= 85 }
+
     var ringImage: NSImage {
         RingIcon.image(outer: displayedUsage?.short?.percent, inner: displayedUsage?.long?.percent,
-                       palette: displayedAccount.map { palette(for: $0.provider) } ?? RingPalette())
+                       palette: displayedAccount.map { palette(for: $0.provider) } ?? RingPalette(),
+                       alert: pulseNearLimit && accounts.contains(where: isNearLimit))
     }
 
     /// The limit the menu bar text describes: the chosen window, or the other one when the service lacks it.

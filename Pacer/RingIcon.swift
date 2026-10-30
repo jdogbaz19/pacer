@@ -4,12 +4,17 @@ import AppKit
 /// Colored by level (green, orange, red). Not a template image, so the track is a translucent gray
 /// that reads on both light and dark menu bars.
 enum RingIcon {
-    static func image(outer: Double?, inner: Double?, palette: RingPalette = RingPalette()) -> NSImage {
+    /// `alert` adds a small red dot in the top right corner, for when an account is near its limit.
+    static func image(outer: Double?, inner: Double?, palette: RingPalette = RingPalette(), alert: Bool = false) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { rect in
             let center = NSPoint(x: rect.midX, y: rect.midY)
             drawRing(center: center, radius: 7.5, fraction: outer, base: palette.outerColor)
             drawRing(center: center, radius: 4.0, fraction: inner, base: palette.innerColor)
+            if alert {
+                NSColor.systemRed.setFill()
+                NSBezierPath(ovalIn: NSRect(x: rect.maxX - 6, y: rect.maxY - 6, width: 6, height: 6)).fill()
+            }
             return true
         }
         image.isTemplate = false

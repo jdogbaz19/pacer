@@ -17,11 +17,7 @@ struct PanelView: View {
             } else {
                 VStack(spacing: 12) {
                     AccountChips(store: store)
-                    Picker("", selection: $page) {
-                        ForEach(Page.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                    SlidingSegmented(items: Page.allCases, selection: $page, label: \.rawValue)
                     switch page {
                     case .overview: OverviewPage(store: store)
                     case .history: HistoryPage(store: store)
@@ -69,30 +65,39 @@ struct AccountChips: View {
     @ObservedObject var store: UsageStore
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(store.accounts) { account in
-                    let selected = account.id == store.selectedID
-                    Button { store.select(account.id) } label: {
-                        Text(account.label)
-                            .lineLimit(1)
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(store.accounts) { account in
+                        let selected = account.id == store.selectedID
+                        Button { store.select(account.id) } label: {
+                            HStack(spacing: 5) {
+                                Text(account.label).lineLimit(1)
+                                if store.pulseNearLimit && store.isNearLimit(account) {
+                                    Circle().fill(Color.red).frame(width: 6, height: 6)
+                                }
+                            }
                             .font(.system(size: 12, weight: selected ? .semibold : .regular))
                             .padding(.horizontal, 10).padding(.vertical, 4)
                             .background(Capsule().fill(selected ? Color.accentColor.opacity(0.18) : Color.clear))
                             .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
-                Menu {
-                    ForEach(Provider.allCases) { provider in
-                        Button(provider.rawValue) { store.addAccount(provider: provider, name: "") }
-                    }
-                } label: {
-                    Image(systemName: "plus").font(.system(size: 11, weight: .medium))
-                }
-                .menuStyle(.borderlessButton).fixedSize()
-                .help("Add an account")
             }
+            Menu {
+                ForEach(Provider.allCases) { provider in
+                    Button(provider.rawValue) { store.addAccount(provider: provider, name: "") }
+                }
+            } label: {
+                Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Color.accentColor.opacity(0.18)))
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("Add an account")
         }
     }
 }
@@ -104,6 +109,7 @@ struct OverviewPage: View {
         let account = store.selected ?? store.accounts[0]
         let state = store.selectedState
         VStack(spacing: 12) {
+            if store.accounts.count > 1 { AccountGlance(store: store) }
             if state.signedOut {
                 VStack(spacing: 8) {
                     Text("Sign in to \(account.provider.rawValue) to see your usage.").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
@@ -116,8 +122,11 @@ struct OverviewPage: View {
                         ForEach(usage.groups, id: \.name) { Text($0.name).tag($0.name) }
                     }
                 }
+                let shortPace = usage.short.flatMap { PaceResult.evaluate($0, now: store.now)?.expectedPercent }
+                let longPace = usage.long.flatMap { PaceResult.evaluate($0, now: store.now)?.expectedPercent }
                 ZStack {
-                    RingsView(outer: usage.short?.percent, inner: usage.long?.percent, palette: store.palette(for: account.provider))
+                    RingsView(outer: usage.short?.percent, inner: usage.long?.percent, palette: store.palette(for: account.provider),
+                              outerPace: shortPace, innerPace: longPace, pulses: store.pulseNearLimit)
                     if let reset = usage.primary?.resetsAt {
                         VStack(spacing: 0) {
                             Text(UsageStore.countdown(until: reset, from: store.now)).font(.system(size: 20, weight: .medium))
@@ -126,6 +135,10 @@ struct OverviewPage: View {
                     }
                 }
                 .frame(width: 150, height: 150)
+                if shortPace != nil || longPace != nil {
+                    Text("The tick on each ring marks an even pace right now.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
 
                 if usage.groups.count > 1 {
                     VStack(alignment: .leading, spacing: 10) {
@@ -220,15 +233,19 @@ struct PaceView: View {
 
 struct HistoryPage: View {
     @ObservedObject var store: UsageStore
+    @State private var days = 7
+    @State private var picked: Date?
 
     var body: some View {
-        let peaks = HistoryStore.dailyPeaks(store.historySamples, account: store.selected?.id ?? UUID(), now: store.now)
+        let peaks = HistoryStore.dailyPeaks(store.historySamples, account: store.selected?.id ?? UUID(), days: days, now: store.now)
         let summary = HistoryStore.summary(peaks)
+        let values = peaks.compactMap(\.peak)
+        let average = values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Last 7 days").font(.system(size: 14, weight: .medium))
+                Text("Last \(days) days").font(.system(size: 14, weight: .medium))
                 Spacer()
-                Text("Peak usage per day").font(.system(size: 11)).foregroundStyle(.secondary)
+                SlidingSegmented(items: [7, 30], selection: $days, label: { "\($0)d" }).frame(width: 92)
             }
             if peaks.allSatisfy({ $0.peak == nil }) {
                 Text("History starts building now. Check back after a day of use.")
@@ -236,23 +253,70 @@ struct HistoryPage: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else {
-                Chart(peaks) { day in
-                    if let peak = day.peak {
-                        BarMark(x: .value("Day", day.date, unit: .day), y: .value("Peak", peak))
-                            .foregroundStyle(levelColor(peak))
-                            .cornerRadius(3)
+                Chart {
+                    ForEach(peaks) { day in
+                        if let peak = day.peak {
+                            BarMark(x: .value("Day", day.date, unit: .day), y: .value("Peak", peak))
+                                .foregroundStyle(levelColor(peak))
+                                .cornerRadius(days == 7 ? 3 : 1.5)
+                                .opacity(picked == nil || picked == day.date ? 1 : 0.4)
+                        }
                     }
                     RuleMark(y: .value("Limit", 100)).foregroundStyle(.secondary.opacity(0.4)).lineStyle(StrokeStyle(lineWidth: 0.5, dash: [3]))
+                    if let average {
+                        RuleMark(y: .value("Average", average))
+                            .foregroundStyle(Color.accentColor)
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
+                            .annotation(position: .top, alignment: .trailing, spacing: 2) {
+                                Text("avg \(Int(average.rounded()))%").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.accentColor)
+                            }
+                    }
                 }
                 .chartYScale(domain: 0...100)
-                .chartXAxis { AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.weekday(.abbreviated)) } }
-                .frame(height: 130)
+                .chartPlotStyle { $0.padding(.top, 14) }
+                .chartXAxis {
+                    AxisMarks(values: .stride(by: .day, count: days == 7 ? 1 : 5)) { _ in
+                        AxisValueLabel(format: days == 7 ? .dateTime.weekday(.abbreviated) : .dateTime.day())
+                    }
+                }
+                .chartOverlay { proxy in
+                    GeometryReader { geo in
+                        Rectangle().fill(.clear).contentShape(Rectangle())
+                            .onTapGesture { location in
+                                guard let frame = proxy.plotFrame,
+                                      let date = proxy.value(atX: location.x - geo[frame].origin.x, as: Date.self) else { return }
+                                let day = Calendar.current.startOfDay(for: date)
+                                guard peaks.contains(where: { $0.date == day && $0.peak != nil }) else { return }
+                                withAnimation(.easeOut(duration: 0.15)) { picked = picked == day ? nil : day }
+                            }
+                    }
+                }
+                .frame(height: 144)
                 HStack(spacing: 8) {
                     statTile("Hit limit", summary.hitLimitDays == 1 ? "1 day" : "\(summary.hitLimitDays) days")
-                    statTile("Busiest day", summary.busiestDay.map { $0.formatted(.dateTime.weekday(.wide)) } ?? "None")
+                    statTile("Busiest day", summary.busiestDay.map { $0.formatted(days == 7 ? .dateTime.weekday(.wide) : .dateTime.month(.abbreviated).day()) } ?? "None")
+                }
+                if let day = peaks.first(where: { $0.date == picked }), let peak = day.peak {
+                    let rounded = Int(peak.rounded())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(day.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Text("Peak \(rounded)%").font(.system(size: 15, weight: .medium))
+                            Text(peak >= 99 ? "· hit your limit" : "· \(100 - rounded)% to spare").foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.14)))
+                } else {
+                    Text("Click a bar for that day's detail.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }
             }
         }
+        .onChange(of: days) { picked = nil }
+        .onChange(of: store.selectedID) { picked = nil }
     }
 
     private func statTile(_ title: String, _ value: String) -> some View {
@@ -270,6 +334,7 @@ struct SettingsPage: View {
     @ObservedObject var store: UsageStore
     @State private var addingName = ""
     @State private var showsAdd = false
+    @State private var tab = SettingsTab.rings
 
     private static var versionText: String {
         let info = Bundle.main.infoDictionary
@@ -285,84 +350,92 @@ struct SettingsPage: View {
         let alerts = store.alertsBinding(provider)
         let palette = store.paletteBinding(provider)
         VStack(alignment: .leading, spacing: 12) {
-            section("\(provider.rawValue) rings") {
-                swatchRow("Outer ring", selection: palette.outer)
-                swatchRow("Inner ring", selection: palette.inner)
-                Text("Rings turn orange, then red, as the limit fills.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            section("\(provider.rawValue) alerts") {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Warn me at")
-                    HStack {
-                        ForEach(alerts.wrappedValue.thresholds.sorted(), id: \.self) { value in
-                            Button { alerts.wrappedValue.thresholds.removeAll { $0 == value } } label: {
-                                Text("\(value)% ✕").font(.system(size: 11)).lineLimit(1).fixedSize()
-                                    .padding(.horizontal, 7).padding(.vertical, 2)
-                                    .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+            SettingsTabBar(selection: $tab)
+            switch tab {
+            case .rings:
+                section("\(provider.rawValue) rings") {
+                    swatchRow("Outer ring", selection: palette.outer)
+                    swatchRow("Inner ring", selection: palette.inner)
+                    Text("Rings turn orange, then red, as the limit fills.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            case .alerts:
+                section("\(provider.rawValue) alerts") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Warn me at")
+                        HStack {
+                            ForEach(alerts.wrappedValue.thresholds.sorted(), id: \.self) { value in
+                                Button { alerts.wrappedValue.thresholds.removeAll { $0 == value } } label: {
+                                    Text("\(value)% ✕").font(.system(size: 11)).lineLimit(1).fixedSize()
+                                        .padding(.horizontal, 7).padding(.vertical, 2)
+                                        .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                            Menu("+") {
+                                ForEach(Self.thresholdChoices.filter { !alerts.wrappedValue.thresholds.contains($0) }, id: \.self) { value in
+                                    Button("\(value)%") { alerts.wrappedValue.thresholds.append(value) }
+                                }
+                            }
+                            .menuStyle(.borderlessButton).fixedSize()
+                            Spacer(minLength: 0)
                         }
-                        Menu("+") {
-                            ForEach(Self.thresholdChoices.filter { !alerts.wrappedValue.thresholds.contains($0) }, id: \.self) { value in
-                                Button("\(value)%") { alerts.wrappedValue.thresholds.append(value) }
+                    }
+                    Toggle("Tell me when my limit resets", isOn: alerts.notifyOnReset)
+                    Toggle("Only alert for the short limit", isOn: alerts.shortOnly)
+                }
+            case .menuBar:
+                section("Menu bar") {
+                    if provider == .claude {
+                        Toggle("Show usage %", isOn: $store.showsSessionPercent)
+                    }
+                    Toggle("Show reset time next to the rings", isOn: $store.showsCountdown)
+                    if store.showsCountdown || (provider == .claude && store.showsSessionPercent) {
+                        HStack {
+                            Text("Text shows")
+                            Picker("", selection: $store.menuBarWindow) {
+                                ForEach(MenuBarWindow.allCases) { Text($0.label).tag($0) }
+                            }
+                            .pickerStyle(.segmented).labelsHidden().fixedSize()
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    if store.accounts.count > 1 {
+                        Toggle("Show the busiest account", isOn: $store.menuBarShowsHighest)
+                    }
+                    Toggle("Pulse rings near the limit", isOn: $store.pulseNearLimit)
+                    Toggle("Launch at login", isOn: Binding(get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) }))
+                }
+            case .accounts:
+                section("\(provider.rawValue) accounts") {
+                    ForEach(store.accounts.filter { $0.provider == provider }) { account in
+                        HStack {
+                            TextField(account.provider.rawValue, text: Binding(
+                                get: { account.name },
+                                set: { store.rename(account, to: $0) }))
+                                .textFieldStyle(.roundedBorder)
+                            Spacer(minLength: 4)
+                            if !provider.needsSignIn {
+                            } else if store.state(account.id).signedOut {
+                                Button("Sign in") { store.signIn(account) }.buttonStyle(.link).fixedSize()
+                            } else {
+                                Button("Sign out") { store.signOut(account) }.buttonStyle(.link).fixedSize()
+                            }
+                            Button("Remove") { store.removeAccount(account) }.buttonStyle(.link).foregroundStyle(.red).fixedSize()
+                        }
+                    }
+                    if showsAdd {
+                        HStack {
+                            TextField("Nickname, e.g. Work", text: $addingName).textFieldStyle(.roundedBorder)
+                            Button("Add") {
+                                store.addAccount(provider: provider, name: addingName)
+                                addingName = ""
+                                showsAdd = false
                             }
                         }
-                        .menuStyle(.borderlessButton).fixedSize()
-                        Spacer(minLength: 0)
+                    } else {
+                        Button("Add \(provider.rawValue) account…") { showsAdd = true }.buttonStyle(.link)
                     }
-                }
-                Toggle("Tell me when my limit resets", isOn: alerts.notifyOnReset)
-                Toggle("Only alert for the short limit", isOn: alerts.shortOnly)
-            }
-            section("Menu bar") {
-                if provider == .claude {
-                    Toggle("Show usage %", isOn: $store.showsSessionPercent)
-                }
-                Toggle("Show reset time next to the rings", isOn: $store.showsCountdown)
-                if store.showsCountdown || (provider == .claude && store.showsSessionPercent) {
-                    HStack {
-                        Text("Text shows")
-                        Picker("", selection: $store.menuBarWindow) {
-                            ForEach(MenuBarWindow.allCases) { Text($0.label).tag($0) }
-                        }
-                        .pickerStyle(.segmented).labelsHidden().fixedSize()
-                        Spacer(minLength: 0)
-                    }
-                }
-                if store.accounts.count > 1 {
-                    Toggle("Show the busiest account", isOn: $store.menuBarShowsHighest)
-                }
-                Toggle("Launch at login", isOn: Binding(get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) }))
-            }
-            section("\(provider.rawValue) accounts") {
-                ForEach(store.accounts.filter { $0.provider == provider }) { account in
-                    HStack {
-                        TextField(account.provider.rawValue, text: Binding(
-                            get: { account.name },
-                            set: { store.rename(account, to: $0) }))
-                            .textFieldStyle(.roundedBorder)
-                        Spacer(minLength: 4)
-                        if !provider.needsSignIn {
-                        } else if store.state(account.id).signedOut {
-                            Button("Sign in") { store.signIn(account) }.buttonStyle(.link).fixedSize()
-                        } else {
-                            Button("Sign out") { store.signOut(account) }.buttonStyle(.link).fixedSize()
-                        }
-                        Button("Remove") { store.removeAccount(account) }.buttonStyle(.link).foregroundStyle(.red).fixedSize()
-                    }
-                }
-                if showsAdd {
-                    HStack {
-                        TextField("Nickname, e.g. Work", text: $addingName).textFieldStyle(.roundedBorder)
-                        Button("Add") {
-                            store.addAccount(provider: provider, name: addingName)
-                            addingName = ""
-                            showsAdd = false
-                        }
-                    }
-                } else {
-                    Button("Add \(provider.rawValue) account…") { showsAdd = true }.buttonStyle(.link)
                 }
             }
             HStack {
@@ -412,5 +485,119 @@ struct WrappingToggleStyle: ToggleStyle {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case rings = "Rings", alerts = "Alerts", menuBar = "Menu bar", accounts = "Accounts"
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .rings: "paintpalette"
+        case .alerts: "bell"
+        case .menuBar: "menubar.rectangle"
+        case .accounts: "person"
+        }
+    }
+}
+
+/// The row of icon tabs at the top of Settings. The accent underline glides to the chosen tab.
+struct SettingsTabBar: View {
+    @Binding var selection: SettingsTab
+    @Namespace private var underline
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(SettingsTab.allCases) { tab in
+                let on = tab == selection
+                Button { withAnimation(.snappy(duration: 0.25)) { selection = tab } } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: tab.symbol).font(.system(size: 15))
+                        Text(tab.rawValue).font(.system(size: 11, weight: on ? .semibold : .regular)).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 6).padding(.bottom, 6)
+                    .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                    .overlay(alignment: .bottom) {
+                        if on {
+                            Capsule().fill(Color.accentColor).frame(height: 2)
+                                .matchedGeometryEffect(id: "underline", in: underline)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .overlay(alignment: .bottom) { Divider() }
+    }
+}
+
+/// A segmented control whose highlight slides to the chosen segment.
+struct SlidingSegmented<T: Hashable>: View {
+    var items: [T]
+    @Binding var selection: T
+    var label: (T) -> String
+    @Namespace private var pill
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(items, id: \.self) { item in
+                let on = item == selection
+                Button { withAnimation(.snappy(duration: 0.25)) { selection = item } } label: {
+                    Text(label(item))
+                        .font(.system(size: 12, weight: on ? .semibold : .regular))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .foregroundStyle(on ? Color.primary : Color.secondary)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(Color(nsColor: .controlBackgroundColor))
+                                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                                    .matchedGeometryEffect(id: "pill", in: pill)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.08)))
+    }
+}
+
+/// A row of small rings, one per account. Click one to switch to that account.
+struct AccountGlance: View {
+    @ObservedObject var store: UsageStore
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(store.accounts) { account in
+                    let state = store.state(account.id)
+                    let selected = account.id == store.selectedID
+                    Button { store.select(account.id) } label: {
+                        VStack(spacing: 3) {
+                            RingsView(outer: state.usage?.short?.percent, inner: state.usage?.long?.percent,
+                                      palette: store.palette(for: account.provider), lineWidth: 4, gap: 3)
+                                .frame(width: 40, height: 40)
+                                .opacity(state.signedOut ? 0.35 : 1)
+                            Text(account.label)
+                                .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                                .lineLimit(1)
+                                .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                        }
+                        .frame(minWidth: 58, maxWidth: 76)
+                        .padding(.horizontal, 4).padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(selected ? Color.accentColor.opacity(0.18) : Color.clear))
+                    }
+                    .buttonStyle(.plain)
+                    .help(account.provider.rawValue)
+                }
+            }
+        }
     }
 }
