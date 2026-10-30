@@ -40,7 +40,11 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            RingsView(outer: 60, inner: 25).frame(width: 90, height: 90).opacity(0.85)
+            Image("Logo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 96, height: 96)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             VStack(spacing: 4) {
                 Text("Welcome to Pacer").font(.system(size: 17, weight: .medium))
                 Text("Choose a service to sign in to. You can add more later.")
