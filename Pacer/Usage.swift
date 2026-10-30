@@ -33,17 +33,18 @@ struct UsageResponse: Decodable {
     }
 }
 
-enum UsageError: LocalizedError {
+enum UsageError: Error {
     case signedOut, challenge, rateLimited, http(Int), network, unexpected
 
-    var errorDescription: String? {
+    /// What to show for this error on an account of `provider`.
+    func message(for provider: Provider) -> String {
         switch self {
         case .signedOut: "Signed out"
-        case .challenge: "Claude asked for a check. Choose Sign In to continue"
+        case .challenge: "\(provider.rawValue) asked for a check. Choose Sign In to continue"
         case .rateLimited: "Rate limited. Backing off"
         case .http(let code): "Server error (\(code))"
-        case .network: "Can't reach claude.ai"
-        case .unexpected: "Unexpected response from claude.ai"
+        case .network: "Can't reach \(provider.spec.host)"
+        case .unexpected: "Unexpected response from \(provider.spec.host)"
         }
     }
 }
@@ -169,7 +170,8 @@ extension UsageSnapshot {
         func row(_ limit: GeminiLimit?) -> LimitRow? {
             guard let limit else { return nil }
             let weekly = limit.label.lowercased().contains("weekly")
-            let fiveHour = limit.label.lowercased().hasPrefix("5")
+            // The page calls its 5-hour window "Current usage" ("Your usage over a 5-hour window").
+            let fiveHour = limit.label.lowercased().hasPrefix("5") || limit.label.lowercased() == "current usage"
             return LimitRow(title: weekly ? "Weekly limit" : fiveHour ? "5-hour limit" : limit.label, percent: limit.percent,
                             resetsAt: limit.reset.flatMap { geminiResetDate($0, now: now) },
                             windowSeconds: weekly ? 7 * 86_400 : fiveHour ? 5 * 3600 : nil)

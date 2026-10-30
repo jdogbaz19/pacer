@@ -49,6 +49,8 @@ extension Provider {
                          title: "Sign in to Gemini", dataNames: ["google", "gemini", "gstatic"],
                          pageURL: URL(string: "https://gemini.google.com/usage")!, script: """
             const seen = /\\d+(?:\\.\\d+)?%\\s*(?:used|left|remaining)/i;
+            // Signed out, /usage redirects to the chat page with a Sign in button.
+            if (!location.pathname.startsWith('/usage') && /Sign in/i.test(document.body.innerText)) return JSON.stringify({status: 401});
             for (let i = 0; i < 40; i++) {
               if (seen.test(document.body.innerText)) break;
               await new Promise(r => setTimeout(r, 250));
@@ -65,7 +67,8 @@ extension Provider {
               const m = lines[i].match(labelRe);
               if (!m) continue;
               const prev = lines[i - 1];
-              if (prev && !labelRe.test(prev) && !pctRe.test(prev) && !resetRe.test(prev) && prev !== 'Usage') {
+              // A group's name is the line above its first limit, unless that's the page's "Updated 2 min ago".
+              if (prev && !labelRe.test(prev) && !pctRe.test(prev) && !resetRe.test(prev) && prev !== 'Usage' && !/^Updated\\b/i.test(prev)) {
                 cur = {name: prev, limits: []};
                 groups.push(cur);
               } else if (!cur) {
@@ -98,6 +101,7 @@ final class WebSession: NSObject, WKNavigationDelegate {
     private let webView: WKWebView
     private let window: NSWindow
     private var loadWaiter: CheckedContinuation<Void, Never>?
+    private var loadCount = 0
 
     var isSignInVisible: Bool { window.isVisible }
 
@@ -191,12 +195,15 @@ final class WebSession: NSObject, WKNavigationDelegate {
     }
 
     private func load(_ url: URL) async {
+        loadCount += 1
+        let count = loadCount
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             loadWaiter = continuation
             webView.load(URLRequest(url: url))
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(20))
-                self?.finishLoad()
+                // Only give up on this load, never on a later one that is still going.
+                if self?.loadCount == count { self?.finishLoad() }
             }
         }
     }

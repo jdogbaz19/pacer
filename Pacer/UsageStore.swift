@@ -52,9 +52,10 @@ final class UsageStore: ObservableObject {
     @Published private(set) var alertSettings = AlertSettings.loadAll()
     @Published private(set) var palettes = RingPaletteStorage.load()
 
-    /// Check every 15 seconds while usage is moving (the AI is working), then every minute, then back off one
-    /// step per unchanged check.
+    /// Check every 15 seconds while usage is moving (the AI is working; every minute for Gemini), then every
+    /// minute, then back off one step per unchanged check.
     private let activeInterval: TimeInterval = 15
+    private let pageActiveInterval: TimeInterval = 60
     private let activeWindow: TimeInterval = 2 * 60
     private let refreshSteps: [TimeInterval] = [60, 120, 300, 600, 900]
     private let backoffInterval: TimeInterval = 30 * 60
@@ -210,24 +211,27 @@ final class UsageStore: ObservableObject {
             if moved, previous != nil { state.lastMoved = .now }
             let active = Date.now.timeIntervalSince(state.lastMoved) < activeWindow
             state.idleStreak = moved || active ? 0 : min(state.idleStreak + 1, refreshSteps.count - 1)
-            state.nextFetch = .now.addingTimeInterval(active ? activeInterval : refreshSteps[state.idleStreak])
+            // Gemini reloads its whole web app on each check, so it doesn't follow along as fast.
+            let fast = account.provider.spec.pageURL == nil ? activeInterval : pageActiveInterval
+            state.nextFetch = .now.addingTimeInterval(active ? fast : refreshSteps[state.idleStreak])
             states[account.id] = state
             record(account, result)
             notify(account, previous: previous, current: result)
         } catch {
             let usageError = error as? UsageError
-            state.errorMessage = usageError?.errorDescription ?? "Couldn't load usage"
+            state.errorMessage = usageError?.message(for: account.provider) ?? "Couldn't load usage"
             state.nextFetch = .now.addingTimeInterval(120)
             switch usageError {
             case .rateLimited: state.nextFetch = .now.addingTimeInterval(backoffInterval)
             case .signedOut, .challenge:
                 state.usage = nil
                 state.signedOut = true
-                state.nextFetch = .now.addingTimeInterval(2)   // poll quickly while the user signs in
                 // Only the selected account opens its sign-in window on its own.
                 if account.id == selectedID, !session.isSignInVisible, prompted.insert(account.id).inserted {
                     session.showSignIn()
                 }
+                // Poll quickly while the user signs in; with the window closed, just check now and then.
+                state.nextFetch = .now.addingTimeInterval(session.isSignInVisible ? 2 : 60)
             default: break
             }
             states[account.id] = state
@@ -284,7 +288,7 @@ final class UsageStore: ObservableObject {
     func signOut(_ account: Account) {
         Task {
             await session(for: account).signOut()
-            states[account.id] = AccountState(usage: nil, lastUpdated: nil, errorMessage: UsageError.signedOut.errorDescription,
+            states[account.id] = AccountState(usage: nil, lastUpdated: nil, errorMessage: UsageError.signedOut.message(for: account.provider),
                                               signedOut: true, nextFetch: .now.addingTimeInterval(5))
             prompted.remove(account.id)
             shareWithWidget()
