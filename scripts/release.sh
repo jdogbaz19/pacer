@@ -16,7 +16,8 @@ xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist ExportOpti
 
 APP="$EXPORT/Pacer.app"
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist")
-DMG="Builds/Pacer-$VERSION.dmg"
+BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Contents/Info.plist")
+DMG="Builds/Pacer-$VERSION-build$BUILD.dmg"
 mkdir -p Builds
 
 NOTARIZED=no

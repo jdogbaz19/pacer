@@ -8,7 +8,8 @@ PROFILE=${NOTARY_PROFILE:-pacer-notary}
 APP=build/export/Pacer.app
 [ -d "$APP" ] || { echo "Run scripts/release.sh first (no $APP)"; exit 1; }
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist")
-OUT=${PKG_OUT:-Builds/Pacer-$VERSION.pkg}
+BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Contents/Info.plist")
+OUT=${PKG_OUT:-Builds/Pacer-$VERSION-build$BUILD.pkg}
 WORK=$(mktemp -d)
 mkdir -p Builds "$(dirname "$OUT")"
 
