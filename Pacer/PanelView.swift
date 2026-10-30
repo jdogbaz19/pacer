@@ -18,11 +18,15 @@ struct PanelView: View {
                 VStack(spacing: 12) {
                     AccountChips(store: store)
                     SlidingSegmented(items: Page.allCases, selection: $page, label: \.rawValue)
-                    switch page {
-                    case .overview: OverviewPage(store: store)
-                    case .history: HistoryPage(store: store)
-                    case .settings: SettingsPage(store: store)
+                    Group {
+                        switch page {
+                        case .overview: OverviewPage(store: store)
+                        case .history: HistoryPage(store: store)
+                        case .settings: SettingsPage(store: store)
+                        }
                     }
+                    .id(page)
+                    .fadeIn()
                 }
             }
         }
@@ -50,7 +54,7 @@ struct WelcomeView: View {
             VStack(spacing: 8) {
                 ForEach(Provider.allCases) { provider in
                     Button { store.addAccount(provider: provider, name: "") } label: {
-                        Text(provider.needsSignIn ? "Sign in with \(provider.rawValue)" : "Use the Gemini App").frame(maxWidth: .infinity)
+                        Text("Sign in with \(provider.rawValue)").frame(maxWidth: .infinity)
                     }
                     .controlSize(.large)
                 }
@@ -351,93 +355,96 @@ struct SettingsPage: View {
         let palette = store.paletteBinding(provider)
         VStack(alignment: .leading, spacing: 12) {
             SettingsTabBar(selection: $tab)
-            switch tab {
-            case .rings:
-                section("\(provider.rawValue) rings") {
-                    swatchRow("Outer ring", selection: palette.outer)
-                    swatchRow("Inner ring", selection: palette.inner)
-                    Text("Rings turn orange, then red, as the limit fills.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            case .alerts:
-                section("\(provider.rawValue) alerts") {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Warn me at")
-                        HStack {
-                            ForEach(alerts.wrappedValue.thresholds.sorted(), id: \.self) { value in
-                                Button { alerts.wrappedValue.thresholds.removeAll { $0 == value } } label: {
-                                    Text("\(value)% ✕").font(.system(size: 11)).lineLimit(1).fixedSize()
-                                        .padding(.horizontal, 7).padding(.vertical, 2)
-                                        .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+            Group {
+                switch tab {
+                case .rings:
+                    section("\(provider.rawValue) rings") {
+                        swatchRow("Outer ring", selection: palette.outer)
+                        swatchRow("Inner ring", selection: palette.inner)
+                        Text("Rings turn orange, then red, as the limit fills.")
+                            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                case .alerts:
+                    section("\(provider.rawValue) alerts") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Warn me at")
+                            HStack {
+                                ForEach(alerts.wrappedValue.thresholds.sorted(), id: \.self) { value in
+                                    Button { alerts.wrappedValue.thresholds.removeAll { $0 == value } } label: {
+                                        Text("\(value)% ✕").font(.system(size: 11)).lineLimit(1).fixedSize()
+                                            .padding(.horizontal, 7).padding(.vertical, 2)
+                                            .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
+                                Menu("+") {
+                                    ForEach(Self.thresholdChoices.filter { !alerts.wrappedValue.thresholds.contains($0) }, id: \.self) { value in
+                                        Button("\(value)%") { alerts.wrappedValue.thresholds.append(value) }
+                                    }
+                                }
+                                .menuStyle(.borderlessButton).fixedSize()
+                                Spacer(minLength: 0)
                             }
-                            Menu("+") {
-                                ForEach(Self.thresholdChoices.filter { !alerts.wrappedValue.thresholds.contains($0) }, id: \.self) { value in
-                                    Button("\(value)%") { alerts.wrappedValue.thresholds.append(value) }
+                        }
+                        Toggle("Tell me when my limit resets", isOn: alerts.notifyOnReset)
+                        Toggle("Only alert for the short limit", isOn: alerts.shortOnly)
+                    }
+                case .menuBar:
+                    section("Menu bar") {
+                        if provider == .claude {
+                            Toggle("Show usage %", isOn: $store.showsSessionPercent)
+                        }
+                        Toggle("Show reset time next to the rings", isOn: $store.showsCountdown)
+                        if store.showsCountdown || (provider == .claude && store.showsSessionPercent) {
+                            HStack {
+                                Text("Text shows")
+                                Picker("", selection: $store.menuBarWindow) {
+                                    ForEach(MenuBarWindow.allCases) { Text($0.label).tag($0) }
+                                }
+                                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                                Spacer(minLength: 0)
+                            }
+                        }
+                        if store.accounts.count > 1 {
+                            Toggle("Show the busiest account", isOn: $store.menuBarShowsHighest)
+                        }
+                        Toggle("Pulse rings near the limit", isOn: $store.pulseNearLimit)
+                        Toggle("Launch at login", isOn: Binding(get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) }))
+                    }
+                case .accounts:
+                    section("\(provider.rawValue) accounts") {
+                        ForEach(store.accounts.filter { $0.provider == provider }) { account in
+                            HStack {
+                                TextField(account.provider.rawValue, text: Binding(
+                                    get: { account.name },
+                                    set: { store.rename(account, to: $0) }))
+                                    .textFieldStyle(.roundedBorder)
+                                Spacer(minLength: 4)
+                                if store.state(account.id).signedOut {
+                                    Button("Sign in") { store.signIn(account) }.buttonStyle(.link).fixedSize()
+                                } else {
+                                    Button("Sign out") { store.signOut(account) }.buttonStyle(.link).fixedSize()
+                                }
+                                Button("Remove") { store.removeAccount(account) }.buttonStyle(.link).foregroundStyle(.red).fixedSize()
+                            }
+                        }
+                        if showsAdd {
+                            HStack {
+                                TextField("Nickname, e.g. Work", text: $addingName).textFieldStyle(.roundedBorder)
+                                Button("Add") {
+                                    store.addAccount(provider: provider, name: addingName)
+                                    addingName = ""
+                                    showsAdd = false
                                 }
                             }
-                            .menuStyle(.borderlessButton).fixedSize()
-                            Spacer(minLength: 0)
+                        } else {
+                            Button("Add \(provider.rawValue) account…") { showsAdd = true }.buttonStyle(.link)
                         }
-                    }
-                    Toggle("Tell me when my limit resets", isOn: alerts.notifyOnReset)
-                    Toggle("Only alert for the short limit", isOn: alerts.shortOnly)
-                }
-            case .menuBar:
-                section("Menu bar") {
-                    if provider == .claude {
-                        Toggle("Show usage %", isOn: $store.showsSessionPercent)
-                    }
-                    Toggle("Show reset time next to the rings", isOn: $store.showsCountdown)
-                    if store.showsCountdown || (provider == .claude && store.showsSessionPercent) {
-                        HStack {
-                            Text("Text shows")
-                            Picker("", selection: $store.menuBarWindow) {
-                                ForEach(MenuBarWindow.allCases) { Text($0.label).tag($0) }
-                            }
-                            .pickerStyle(.segmented).labelsHidden().fixedSize()
-                            Spacer(minLength: 0)
-                        }
-                    }
-                    if store.accounts.count > 1 {
-                        Toggle("Show the busiest account", isOn: $store.menuBarShowsHighest)
-                    }
-                    Toggle("Pulse rings near the limit", isOn: $store.pulseNearLimit)
-                    Toggle("Launch at login", isOn: Binding(get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) }))
-                }
-            case .accounts:
-                section("\(provider.rawValue) accounts") {
-                    ForEach(store.accounts.filter { $0.provider == provider }) { account in
-                        HStack {
-                            TextField(account.provider.rawValue, text: Binding(
-                                get: { account.name },
-                                set: { store.rename(account, to: $0) }))
-                                .textFieldStyle(.roundedBorder)
-                            Spacer(minLength: 4)
-                            if !provider.needsSignIn {
-                            } else if store.state(account.id).signedOut {
-                                Button("Sign in") { store.signIn(account) }.buttonStyle(.link).fixedSize()
-                            } else {
-                                Button("Sign out") { store.signOut(account) }.buttonStyle(.link).fixedSize()
-                            }
-                            Button("Remove") { store.removeAccount(account) }.buttonStyle(.link).foregroundStyle(.red).fixedSize()
-                        }
-                    }
-                    if showsAdd {
-                        HStack {
-                            TextField("Nickname, e.g. Work", text: $addingName).textFieldStyle(.roundedBorder)
-                            Button("Add") {
-                                store.addAccount(provider: provider, name: addingName)
-                                addingName = ""
-                                showsAdd = false
-                            }
-                        }
-                    } else {
-                        Button("Add \(provider.rawValue) account…") { showsAdd = true }.buttonStyle(.link)
                     }
                 }
             }
+            .id(tab)
+            .fadeIn()
             HStack {
                 Text("Pacer \(Self.versionText) · Brawley Developments").font(.system(size: 11)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -510,7 +517,7 @@ struct SettingsTabBar: View {
         HStack(spacing: 0) {
             ForEach(SettingsTab.allCases) { tab in
                 let on = tab == selection
-                Button { withAnimation(.snappy(duration: 0.25)) { selection = tab } } label: {
+                Button { selection = tab } label: {
                     VStack(spacing: 2) {
                         Image(systemName: tab.symbol).font(.system(size: 15))
                         Text(tab.rawValue).font(.system(size: 11, weight: on ? .semibold : .regular)).lineLimit(1)
@@ -529,6 +536,7 @@ struct SettingsTabBar: View {
                 .buttonStyle(.plain)
             }
         }
+        .animation(.snappy(duration: 0.25), value: selection)
         .overlay(alignment: .bottom) { Divider() }
     }
 }
@@ -544,7 +552,7 @@ struct SlidingSegmented<T: Hashable>: View {
         HStack(spacing: 0) {
             ForEach(items, id: \.self) { item in
                 let on = item == selection
-                Button { withAnimation(.snappy(duration: 0.25)) { selection = item } } label: {
+                Button { selection = item } label: {
                     Text(label(item))
                         .font(.system(size: 12, weight: on ? .semibold : .regular))
                         .frame(maxWidth: .infinity)
@@ -565,6 +573,7 @@ struct SlidingSegmented<T: Hashable>: View {
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.08)))
+        .animation(.snappy(duration: 0.25), value: selection)
     }
 }
 
@@ -600,4 +609,20 @@ struct AccountGlance: View {
             }
         }
     }
+}
+
+/// Fades a view in when it first appears. A page that replaces another takes its place at once, so the panel
+/// never holds both pages at the same time.
+struct FadeIn: ViewModifier {
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .onAppear { withAnimation(.easeOut(duration: 0.18)) { shown = true } }
+    }
+}
+
+extension View {
+    func fadeIn() -> some View { modifier(FadeIn()) }
 }

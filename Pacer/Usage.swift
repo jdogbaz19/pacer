@@ -34,7 +34,7 @@ struct UsageResponse: Decodable {
 }
 
 enum UsageError: LocalizedError {
-    case signedOut, challenge, rateLimited, http(Int), network, unexpected, appNotRunning
+    case signedOut, challenge, rateLimited, http(Int), network, unexpected
 
     var errorDescription: String? {
         switch self {
@@ -44,17 +44,14 @@ enum UsageError: LocalizedError {
         case .http(let code): "Server error (\(code))"
         case .network: "Can't reach claude.ai"
         case .unexpected: "Unexpected response from claude.ai"
-        case .appNotRunning: "Open the Gemini app to see its usage"
         }
     }
 }
 
 enum Provider: String, CaseIterable, Identifiable, Codable {
-    case claude = "Claude", chatgpt = "ChatGPT", gemini = "Gemini", geminiApp = "Gemini App"
+    case claude = "Claude", chatgpt = "ChatGPT", gemini = "Gemini"
     var id: String { rawValue }
     var isAvailable: Bool { true }
-    /// The Gemini App is read from the Gemini Mac app on this computer, so there is nothing to sign in to.
-    var needsSignIn: Bool { self != .geminiApp }
 }
 
 /// One limit shown in the menu: a percentage used and when it resets.
@@ -94,7 +91,6 @@ struct UsageSnapshot {
         case .claude: return try claude(Data(body.utf8))
         case .chatgpt: return try chatgpt(Data(body.utf8))
         case .gemini: return try gemini(Data(body.utf8), group: group)
-        case .geminiApp: return try geminiApp(Data(body.utf8), group: group)
         }
     }
 

@@ -22,8 +22,14 @@ enum AccountStorage {
 
     static func load() -> [Account] {
         guard let data = UserDefaults.standard.data(forKey: accountsKey),
-              let accounts = try? JSONDecoder().decode([Account].self, from: data) else { return [] }
-        return accounts
+              let accounts = try? JSONDecoder().decode([Lossy].self, from: data) else { return [] }
+        return accounts.compactMap(\.account)
+    }
+
+    /// Decodes one saved account, or nil when it belongs to a service Pacer no longer has (so the others still load).
+    private struct Lossy: Decodable {
+        let account: Account?
+        init(from decoder: Decoder) throws { account = try? Account(from: decoder) }
     }
 
     static func save(_ accounts: [Account]) {

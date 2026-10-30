@@ -192,17 +192,17 @@ final class UsageStore: ObservableObject {
             fetching.remove(account.id)
             if refetch.remove(account.id) != nil { states[account.id, default: AccountState()].nextFetch = .distantPast }
         }
-        let session = account.provider.needsSignIn ? session(for: account) : nil
+        let session = session(for: account)
         var state = self.state(account.id)
         let previous = state.usage
         do {
-            let body = if let session { try await session.fetchUsageBody() } else { try await GeminiAppQuota.fetchBody() }
+            let body = try await session.fetchUsageBody()
             let result = try UsageSnapshot.parse(account.provider, body: body, group: accounts.first { $0.id == account.id }?.geminiGroup)
             bodies[account.id] = body
             state.usage = result
             state.lastUpdated = .now
             state.errorMessage = nil
-            if let session, state.signedOut || session.isSignInVisible { session.hideSignIn() }
+            if state.signedOut || session.isSignInVisible { session.hideSignIn() }
             state.signedOut = false
             let moved = previous.map { Self.percents($0) != Self.percents(result) } ?? true
             // Usage moves in whole percents, so a few unchanged checks in a row are normal while the AI works.
@@ -225,7 +225,7 @@ final class UsageStore: ObservableObject {
                 state.signedOut = true
                 state.nextFetch = .now.addingTimeInterval(2)   // poll quickly while the user signs in
                 // Only the selected account opens its sign-in window on its own.
-                if let session, account.id == selectedID, !session.isSignInVisible, prompted.insert(account.id).inserted {
+                if account.id == selectedID, !session.isSignInVisible, prompted.insert(account.id).inserted {
                     session.showSignIn()
                 }
             default: break
@@ -278,7 +278,7 @@ final class UsageStore: ObservableObject {
     }
 
     func signIn(_ account: Account) {
-        if account.provider.needsSignIn { session(for: account).showSignIn() } else { GeminiAppQuota.open() }
+        session(for: account).showSignIn()
     }
 
     func signOut(_ account: Account) {
@@ -318,7 +318,7 @@ final class UsageStore: ObservableObject {
         accounts.append(account)
         AccountStorage.save(accounts)
         selectedID = account.id
-        if provider.needsSignIn { session(for: account).showSignIn() }
+        session(for: account).showSignIn()
         tick()
     }
 
