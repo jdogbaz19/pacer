@@ -106,7 +106,7 @@ struct OverviewPage: View {
         VStack(spacing: 12) {
             if state.signedOut {
                 VStack(spacing: 8) {
-                    Text("Sign in to \(account.provider.rawValue) to see your usage.").multilineTextAlignment(.center)
+                    Text("Sign in to \(account.provider.rawValue) to see your usage.").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     Button("Sign In…") { store.signIn(account) }
                 }
                 .frame(maxWidth: .infinity, minHeight: 150)
@@ -138,12 +138,12 @@ struct OverviewPage: View {
                 if usage.short == nil { PaceView(row: usage.long, now: store.now) }
             } else {
                 VStack(spacing: 6) {
-                    if let error = state.errorMessage { Text(error).foregroundStyle(.secondary) } else { ProgressView() }
+                    if let error = state.errorMessage { Text(error).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) } else { ProgressView() }
                 }
                 .frame(maxWidth: .infinity, minHeight: 150)
             }
             HStack {
-                if let error = state.errorMessage, state.usage != nil { Text(error).foregroundStyle(.orange) }
+                if let error = state.errorMessage, state.usage != nil { Text(error).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
                 else if let updated = state.lastUpdated { Text("Updated \(updated.formatted(date: .omitted, time: .shortened))") }
                 Spacer()
                 Button("Refresh") { store.refreshNow() }.buttonStyle(.link)
@@ -164,10 +164,12 @@ struct PaceView: View {
             if compact {
                 Text("\(row.title): " + (pace.runsOutBeforeReset ? "ahead of pace" : "on pace") + ", resets in \(UsageStore.countdown(until: pace.resetsAt, from: now))")
                     .font(.system(size: 11)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if pace.runsOutBeforeReset, let hit = pace.projectedHit, let early = pace.minutesEarly(now: now) {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "flame")
                     Text("At this rate you'll hit your limit in about \(UsageStore.countdown(until: hit, from: now)), \(early) minutes before the reset.")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.system(size: 12))
                 .padding(8)
@@ -176,6 +178,7 @@ struct PaceView: View {
             } else {
                 Text("On pace. An even pace would be \(Int(pace.expectedPercent.rounded()))% by now.")
                     .font(.system(size: 11)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -195,7 +198,8 @@ struct HistoryPage: View {
             }
             if peaks.allSatisfy({ $0.peak == nil }) {
                 Text("History starts building now. Check back after a day of use.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else {
                 Chart(peaks) { day in
@@ -246,23 +250,25 @@ struct SettingsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             section("Alerts") {
-                HStack {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("Warn me at")
-                    Spacer()
-                    ForEach(store.alertSettings.thresholds.sorted(), id: \.self) { value in
-                        Button { store.alertSettings.thresholds.removeAll { $0 == value } } label: {
-                            Text("\(value)% ✕").font(.system(size: 11))
-                                .padding(.horizontal, 7).padding(.vertical, 2)
-                                .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+                    HStack {
+                        ForEach(store.alertSettings.thresholds.sorted(), id: \.self) { value in
+                            Button { store.alertSettings.thresholds.removeAll { $0 == value } } label: {
+                                Text("\(value)% ✕").font(.system(size: 11)).lineLimit(1).fixedSize()
+                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
-                    }
-                    Menu("+") {
-                        ForEach(Self.thresholdChoices.filter { !store.alertSettings.thresholds.contains($0) }, id: \.self) { value in
-                            Button("\(value)%") { store.alertSettings.thresholds.append(value) }
+                        Menu("+") {
+                            ForEach(Self.thresholdChoices.filter { !store.alertSettings.thresholds.contains($0) }, id: \.self) { value in
+                                Button("\(value)%") { store.alertSettings.thresholds.append(value) }
+                            }
                         }
+                        .menuStyle(.borderlessButton).fixedSize()
+                        Spacer(minLength: 0)
                     }
-                    .menuStyle(.borderlessButton).fixedSize()
                 }
                 Toggle("Tell me when my limit resets", isOn: $store.alertSettings.notifyOnReset)
                 Toggle("Only alert for the short limit", isOn: $store.alertSettings.shortOnly)
@@ -292,11 +298,11 @@ struct SettingsPage: View {
                             .textFieldStyle(.roundedBorder)
                         Spacer(minLength: 4)
                         if store.state(account.id).signedOut {
-                            Button("Sign in") { store.signIn(account) }.buttonStyle(.link)
+                            Button("Sign in") { store.signIn(account) }.buttonStyle(.link).fixedSize()
                         } else {
-                            Button("Sign out") { store.signOut(account) }.buttonStyle(.link)
+                            Button("Sign out") { store.signOut(account) }.buttonStyle(.link).fixedSize()
                         }
-                        Button("Remove") { store.removeAccount(account) }.buttonStyle(.link).foregroundStyle(.red)
+                        Button("Remove") { store.removeAccount(account) }.buttonStyle(.link).foregroundStyle(.red).fixedSize()
                     }
                 }
                 if showsAdd {
@@ -317,12 +323,14 @@ struct SettingsPage: View {
                 }
             }
             HStack {
-                Text("Pacer \(Self.versionText)").font(.system(size: 11)).foregroundStyle(.secondary)
-                Spacer()
-                Button("Quit Pacer") { NSApplication.shared.terminate(nil) }
+                Text("Pacer \(Self.versionText) · Brawley Developments").font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button("Quit Pacer") { NSApplication.shared.terminate(nil) }.fixedSize()
             }
         }
         .font(.system(size: 13))
+        .toggleStyle(WrappingToggleStyle())
     }
 
     private func hourPicker(_ binding: Binding<Int>) -> some View {
@@ -344,5 +352,21 @@ struct SettingsPage: View {
             Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
             content()
         }
+    }
+}
+
+/// A checkbox whose label wraps onto extra lines instead of being cut off with "...".
+struct WrappingToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(configuration.isOn ? Color.accentColor : Color.secondary)
+                configuration.label.fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
