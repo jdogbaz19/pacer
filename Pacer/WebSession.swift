@@ -82,6 +82,9 @@ final class WebSession: NSObject, WKNavigationDelegate {
 
     var isSignInVisible: Bool { window.isVisible }
 
+    /// Called when the sign-in window finishes loading a page the user navigated to (not one we loaded to read usage).
+    var onPageLoad: (() -> Void)?
+
     init(account: Account) {
         spec = account.provider.spec
         storeID = account.storeID
@@ -178,7 +181,11 @@ final class WebSession: NSObject, WKNavigationDelegate {
     }
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        Task { @MainActor in self.finishLoad() }
+        Task { @MainActor in
+            let ours = self.loadWaiter != nil
+            self.finishLoad()
+            if !ours, self.window.isVisible { self.onPageLoad?() }
+        }
     }
 
     nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

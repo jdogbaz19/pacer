@@ -37,6 +37,7 @@ final class UsageStore: ObservableObject {
     private var sessions: [UUID: WebSession] = [:]
     private var fetching: Set<UUID> = []
     private var prompted: Set<UUID> = []
+    private var refetch: Set<UUID> = []
     private var notified = Set(UserDefaults.standard.stringArray(forKey: "pacer.notified") ?? [])
     private var ticker: Timer?
 
@@ -47,7 +48,7 @@ final class UsageStore: ObservableObject {
         let saved = UserDefaults.standard.string(forKey: AccountStorage.selectedKey).flatMap(UUID.init)
         selectedID = loaded.first { $0.id == saved }?.id ?? loaded.first?.id
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        ticker = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+        ticker = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
         tick()
@@ -105,16 +106,32 @@ final class UsageStore: ObservableObject {
         tick()
     }
 
+    private func refreshSoon(_ id: UUID) {
+        guard accounts.contains(where: { $0.id == id }) else { return }
+        if fetching.contains(id) {
+            refetch.insert(id)   // a check is already running; run another when it ends
+        } else {
+            states[id, default: AccountState()].nextFetch = .distantPast
+            tick()
+        }
+    }
+
     private func session(for account: Account) -> WebSession {
         if let existing = sessions[account.id] { return existing }
         let created = WebSession(account: account)
-        sessions[account.id] = created
+        // When a sign-in page finishes loading (e.g. you just logged in), check right away instead of waiting.
+        let id = account.id
+        created.onPageLoad = { [weak self] in self?.refreshSoon(id) }
+        sessions[id] = created
         return created
     }
 
     private func refresh(_ account: Account) async {
         guard fetching.insert(account.id).inserted else { return }
-        defer { fetching.remove(account.id) }
+        defer {
+            fetching.remove(account.id)
+            if refetch.remove(account.id) != nil { states[account.id, default: AccountState()].nextFetch = .distantPast }
+        }
         let session = session(for: account)
         var state = self.state(account.id)
         let previous = state.usage
@@ -138,7 +155,7 @@ final class UsageStore: ObservableObject {
             case .signedOut, .challenge:
                 state.usage = nil
                 state.signedOut = true
-                state.nextFetch = .now.addingTimeInterval(5)   // poll quickly while the user signs in
+                state.nextFetch = .now.addingTimeInterval(2)   // poll quickly while the user signs in
                 // Only the selected account opens its sign-in window on its own.
                 if account.id == selectedID, !session.isSignInVisible, prompted.insert(account.id).inserted {
                     session.showSignIn()
