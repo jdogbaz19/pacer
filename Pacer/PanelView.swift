@@ -280,13 +280,16 @@ struct HistoryPage: View {
                         RuleMark(y: .value("Average", average))
                             .foregroundStyle(Color.accentColor)
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
-                            .annotation(position: .top, alignment: .trailing, spacing: 2) {
+                            // Kept inside the plot, so a high average doesn't need extra room above the 100 line.
+                            .annotation(position: .top, alignment: .trailing, spacing: 2,
+                                        overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                                 Text("avg \(Int(average.rounded()))%").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.accentColor)
+                                    .padding(.horizontal, 3)
+                                    .background(RoundedRectangle(cornerRadius: 3).fill(Color(nsColor: .windowBackgroundColor).opacity(0.85)))
                             }
                     }
                 }
                 .chartYScale(domain: 0...100)
-                .chartPlotStyle { $0.padding(.top, 14) }
                 .chartXAxis {
                     AxisMarks(values: .stride(by: .day, count: days == 7 ? 1 : 5)) { _ in
                         AxisValueLabel(format: days == 7 ? .dateTime.weekday(.abbreviated) : .dateTime.day())
