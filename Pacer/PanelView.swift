@@ -49,6 +49,7 @@ struct WelcomeView: View {
                 Text("Welcome to Pacer").font(.system(size: 17, weight: .medium))
                 Text("Choose a service to sign in to. You can add more later.")
                     .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             VStack(spacing: 8) {
                 ForEach(Provider.allCases) { provider in
@@ -275,6 +276,7 @@ struct SettingsPage: View {
                 }
             }
             section("Menu bar") {
+                Toggle("Show 5-hour session % (Claude only)", isOn: $store.showsSessionPercent)
                 Toggle("Show reset time next to the rings", isOn: $store.showsCountdown)
                 if store.accounts.count > 1 {
                     Toggle("Show the busiest account", isOn: $store.menuBarShowsHighest)

@@ -10,6 +10,7 @@ struct AccountState {
     var errorMessage: String?
     var signedOut = false
     var nextFetch = Date.distantPast
+    var idleStreak = 0   // consecutive checks where usage didn't move
 }
 
 @MainActor
@@ -25,6 +26,9 @@ final class UsageStore: ObservableObject {
     @Published var showsCountdown = UserDefaults.standard.bool(forKey: "pacer.showsCountdown") {
         didSet { UserDefaults.standard.set(showsCountdown, forKey: "pacer.showsCountdown") }
     }
+    @Published var showsSessionPercent = UserDefaults.standard.bool(forKey: "pacer.showsSessionPercent") {
+        didSet { UserDefaults.standard.set(showsSessionPercent, forKey: "pacer.showsSessionPercent") }
+    }
     @Published var menuBarShowsHighest = UserDefaults.standard.bool(forKey: "pacer.showsHighest") {
         didSet { UserDefaults.standard.set(menuBarShowsHighest, forKey: "pacer.showsHighest") }
     }
@@ -32,7 +36,8 @@ final class UsageStore: ObservableObject {
         didSet { alertSettings.save() }
     }
 
-    private let refreshInterval: TimeInterval = 5 * 60
+    /// Check every minute while usage is moving, then back off one step per unchanged check.
+    private let refreshSteps: [TimeInterval] = [60, 120, 300, 600, 900]
     private let backoffInterval: TimeInterval = 30 * 60
     private var sessions: [UUID: WebSession] = [:]
     private var fetching: Set<UUID> = []
@@ -75,6 +80,12 @@ final class UsageStore: ObservableObject {
 
     var ringImage: NSImage {
         RingIcon.image(outer: displayedUsage?.short?.percent, inner: displayedUsage?.long?.percent)
+    }
+
+    /// The 5-hour session percentage, e.g. "42%". Claude only; nil for other services.
+    var sessionPercent: String? {
+        guard displayedAccount?.provider == .claude, let short = displayedUsage?.short else { return nil }
+        return "\(Int(short.percent.rounded()))%"
     }
 
     /// Time left until the main limit resets, e.g. "2h 14m". Nil when there's no active window.
@@ -142,7 +153,9 @@ final class UsageStore: ObservableObject {
             state.errorMessage = nil
             if state.signedOut || session.isSignInVisible { session.hideSignIn() }
             state.signedOut = false
-            state.nextFetch = .now.addingTimeInterval(refreshInterval)
+            let moved = previous.map { Self.percents($0) != Self.percents(result) } ?? true
+            state.idleStreak = moved ? 0 : min(state.idleStreak + 1, refreshSteps.count - 1)
+            state.nextFetch = .now.addingTimeInterval(refreshSteps[state.idleStreak])
             states[account.id] = state
             record(account, result)
             notify(account, previous: previous, current: result)
@@ -166,6 +179,8 @@ final class UsageStore: ObservableObject {
         }
         shareWithWidget()
     }
+
+    private static func percents(_ usage: UsageSnapshot) -> [Double] { usage.rows.map(\.percent) }
 
     private func record(_ account: Account, _ usage: UsageSnapshot) {
         let sample = HistorySample(t: Date.now.timeIntervalSince1970, account: account.id,
