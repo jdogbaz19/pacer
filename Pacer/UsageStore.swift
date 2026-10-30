@@ -5,6 +5,12 @@ import ServiceManagement
 import UserNotifications
 import WidgetKit
 
+enum MenuBarWindow: String, CaseIterable, Identifiable {
+    case short, long
+    var id: String { rawValue }
+    var label: String { self == .short ? "5-hour" : "7-day" }
+}
+
 struct AccountState {
     var usage: UsageSnapshot?
     var lastUpdated: Date?
@@ -30,6 +36,10 @@ final class UsageStore: ObservableObject {
     }
     @Published var showsSessionPercent = UserDefaults.standard.bool(forKey: "pacer.showsSessionPercent") {
         didSet { UserDefaults.standard.set(showsSessionPercent, forKey: "pacer.showsSessionPercent") }
+    }
+    /// Which limit the menu bar text (percent and reset time) is about.
+    @Published var menuBarWindow = MenuBarWindow(rawValue: UserDefaults.standard.string(forKey: "pacer.menuBarWindow") ?? "") ?? .short {
+        didSet { UserDefaults.standard.set(menuBarWindow.rawValue, forKey: "pacer.menuBarWindow") }
     }
     @Published var menuBarShowsHighest = UserDefaults.standard.bool(forKey: "pacer.showsHighest") {
         didSet { UserDefaults.standard.set(menuBarShowsHighest, forKey: "pacer.showsHighest") }
@@ -109,15 +119,20 @@ final class UsageStore: ObservableObject {
                        palette: displayedAccount.map { palette(for: $0.provider) } ?? RingPalette())
     }
 
-    /// The 5-hour session percentage, e.g. "42%". Claude only; nil for other services.
-    var sessionPercent: String? {
-        guard displayedAccount?.provider == .claude, let short = displayedUsage?.short else { return nil }
-        return "\(Int(short.percent.rounded()))%"
+    /// The limit the menu bar text describes: the chosen window, or the other one when the service lacks it.
+    private var menuBarRow: LimitRow? {
+        menuBarWindow == .long ? displayedUsage?.long ?? displayedUsage?.short : displayedUsage?.primary
     }
 
-    /// Time left until the main limit resets, e.g. "2h 14m". Nil when there's no active window.
+    /// The menu bar limit's percentage, e.g. "42%". Claude only; nil for other services.
+    var sessionPercent: String? {
+        guard displayedAccount?.provider == .claude, let row = menuBarRow else { return nil }
+        return "\(Int(row.percent.rounded()))%"
+    }
+
+    /// Time left until the menu bar limit resets, e.g. "2h 14m". Nil when there's no active window.
     var resetCountdown: String? {
-        guard let reset = displayedUsage?.primary?.resetsAt else { return nil }
+        guard let reset = menuBarRow?.resetsAt else { return nil }
         return Self.countdown(until: reset, from: now)
     }
 

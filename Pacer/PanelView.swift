@@ -317,9 +317,19 @@ struct SettingsPage: View {
             }
             section("Menu bar") {
                 if provider == .claude {
-                    Toggle("Show 5-hour session %", isOn: $store.showsSessionPercent)
+                    Toggle("Show usage %", isOn: $store.showsSessionPercent)
                 }
                 Toggle("Show reset time next to the rings", isOn: $store.showsCountdown)
+                if store.showsCountdown || (provider == .claude && store.showsSessionPercent) {
+                    HStack {
+                        Text("Text shows")
+                        Picker("", selection: $store.menuBarWindow) {
+                            ForEach(MenuBarWindow.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        Spacer(minLength: 0)
+                    }
+                }
                 if store.accounts.count > 1 {
                     Toggle("Show the busiest account", isOn: $store.menuBarShowsHighest)
                 }
