@@ -1,0 +1,5 @@
+#!/bin/sh
+# Open Pacer for the person who ran the installer (the installer itself runs as root).
+user=$(stat -f%Su /dev/console)
+[ -n "$user" ] && [ "$user" != "root" ] && su "$user" -c 'open -a /Applications/Pacer.app' >/dev/null 2>&1
+exit 0
