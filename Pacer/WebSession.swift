@@ -43,6 +43,10 @@ extension Provider {
             const t = await r.text();
             return JSON.stringify({status: r.status, challenge: !!r.headers.get('cf-mitigated') || /Just a moment/.test(t), body: t});
             """)
+        case .geminiApp:
+            // Not used: the Gemini App is read from the Gemini Mac app on this computer (see GeminiAppQuota).
+            ProviderSpec(host: "gemini.google.com", loginURL: URL(string: "https://gemini.google.com")!, title: "Gemini App",
+                         dataNames: [], pageURL: nil, script: "")
         case .gemini:
             // Gemini's usage lives on a rendered page, not an API, so each refresh loads it and reads its text.
             ProviderSpec(host: "gemini.google.com", loginURL: URL(string: "https://gemini.google.com/usage")!,

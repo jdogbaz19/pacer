@@ -12,6 +12,7 @@ struct AccountState {
     var signedOut = false
     var nextFetch = Date.distantPast
     var idleStreak = 0   // consecutive checks where usage didn't move
+    var lastMoved = Date.distantPast
 }
 
 @MainActor
@@ -37,7 +38,10 @@ final class UsageStore: ObservableObject {
     @Published private(set) var alertSettings = AlertSettings.loadAll()
     @Published private(set) var palettes = RingPaletteStorage.load()
 
-    /// Check every minute while usage is moving, then back off one step per unchanged check.
+    /// Check every 15 seconds while usage is moving (the AI is working), then every minute, then back off one
+    /// step per unchanged check.
+    private let activeInterval: TimeInterval = 15
+    private let activeWindow: TimeInterval = 2 * 60
     private let refreshSteps: [TimeInterval] = [60, 120, 300, 600, 900]
     private let backoffInterval: TimeInterval = 30 * 60
     private var sessions: [UUID: WebSession] = [:]
@@ -166,21 +170,25 @@ final class UsageStore: ObservableObject {
             fetching.remove(account.id)
             if refetch.remove(account.id) != nil { states[account.id, default: AccountState()].nextFetch = .distantPast }
         }
-        let session = session(for: account)
+        let session = account.provider.needsSignIn ? session(for: account) : nil
         var state = self.state(account.id)
         let previous = state.usage
         do {
-            let body = try await session.fetchUsageBody()
+            let body = if let session { try await session.fetchUsageBody() } else { try await GeminiAppQuota.fetchBody() }
             let result = try UsageSnapshot.parse(account.provider, body: body, group: accounts.first { $0.id == account.id }?.geminiGroup)
             bodies[account.id] = body
             state.usage = result
             state.lastUpdated = .now
             state.errorMessage = nil
-            if state.signedOut || session.isSignInVisible { session.hideSignIn() }
+            if let session, state.signedOut || session.isSignInVisible { session.hideSignIn() }
             state.signedOut = false
             let moved = previous.map { Self.percents($0) != Self.percents(result) } ?? true
-            state.idleStreak = moved ? 0 : min(state.idleStreak + 1, refreshSteps.count - 1)
-            state.nextFetch = .now.addingTimeInterval(refreshSteps[state.idleStreak])
+            // Usage moves in whole percents, so a few unchanged checks in a row are normal while the AI works.
+            // Keep checking quickly until it has been still for a couple of minutes.
+            if moved, previous != nil { state.lastMoved = .now }
+            let active = Date.now.timeIntervalSince(state.lastMoved) < activeWindow
+            state.idleStreak = moved || active ? 0 : min(state.idleStreak + 1, refreshSteps.count - 1)
+            state.nextFetch = .now.addingTimeInterval(active ? activeInterval : refreshSteps[state.idleStreak])
             states[account.id] = state
             record(account, result)
             notify(account, previous: previous, current: result)
@@ -195,7 +203,7 @@ final class UsageStore: ObservableObject {
                 state.signedOut = true
                 state.nextFetch = .now.addingTimeInterval(2)   // poll quickly while the user signs in
                 // Only the selected account opens its sign-in window on its own.
-                if account.id == selectedID, !session.isSignInVisible, prompted.insert(account.id).inserted {
+                if let session, account.id == selectedID, !session.isSignInVisible, prompted.insert(account.id).inserted {
                     session.showSignIn()
                 }
             default: break
@@ -244,10 +252,12 @@ final class UsageStore: ObservableObject {
 
     func select(_ id: UUID) {
         selectedID = id
-        if state(id).signedOut, let account = selected { session(for: account).showSignIn() }
+        if state(id).signedOut, let account = selected { signIn(account) }
     }
 
-    func signIn(_ account: Account) { session(for: account).showSignIn() }
+    func signIn(_ account: Account) {
+        if account.provider.needsSignIn { session(for: account).showSignIn() } else { GeminiAppQuota.open() }
+    }
 
     func signOut(_ account: Account) {
         Task {
@@ -286,7 +296,7 @@ final class UsageStore: ObservableObject {
         accounts.append(account)
         AccountStorage.save(accounts)
         selectedID = account.id
-        session(for: account).showSignIn()
+        if provider.needsSignIn { session(for: account).showSignIn() }
         tick()
     }
 

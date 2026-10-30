@@ -54,7 +54,7 @@ struct WelcomeView: View {
             VStack(spacing: 8) {
                 ForEach(Provider.allCases) { provider in
                     Button { store.addAccount(provider: provider, name: "") } label: {
-                        Text("Sign in with \(provider.rawValue)").frame(maxWidth: .infinity)
+                        Text(provider.needsSignIn ? "Sign in with \(provider.rawValue)" : "Use the Gemini App").frame(maxWidth: .infinity)
                     }
                     .controlSize(.large)
                 }
@@ -112,10 +112,9 @@ struct OverviewPage: View {
                 .frame(maxWidth: .infinity, minHeight: 150)
             } else if let usage = state.usage {
                 if usage.groups.count > 1 {
-                    Picker("", selection: Binding(get: { usage.group ?? "" }, set: { store.setGeminiGroup(account, to: $0) })) {
-                        ForEach(usage.groups, id: \.self) { Text($0).tag($0) }
+                    Picker("Rings show", selection: Binding(get: { usage.group ?? "" }, set: { store.setGeminiGroup(account, to: $0) })) {
+                        ForEach(usage.groups, id: \.name) { Text($0.name).tag($0.name) }
                     }
-                    .labelsHidden()
                 }
                 ZStack {
                     RingsView(outer: usage.short?.percent, inner: usage.long?.percent, palette: store.palette(for: account.provider))
@@ -128,6 +127,32 @@ struct OverviewPage: View {
                 }
                 .frame(width: 150, height: 150)
 
+                if usage.groups.count > 1 {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(usage.groups, id: \.name) { group in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(group.name).font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(group.name == usage.group ? Color.primary : Color.secondary)
+                                ForEach(group.rows, id: \.title) { row in
+                                    HStack {
+                                        Circle().fill(levelColor(row.percent, base: row.windowSeconds == 7 * 86_400 && group.rows.count > 1
+                                                                 ? store.palette(for: account.provider).innerColor
+                                                                 : store.palette(for: account.provider).outerColor))
+                                            .frame(width: 8, height: 8)
+                                        Text(row.title)
+                                        Spacer()
+                                        Text("\(Int(row.percent.rounded()))%").fontWeight(.medium)
+                                        if let reset = row.resetsAt {
+                                            Text(UsageStore.countdown(until: reset, from: store.now))
+                                                .foregroundStyle(.secondary).frame(width: 56, alignment: .trailing)
+                                        }
+                                    }
+                                    .font(.system(size: 13))
+                                }
+                            }
+                        }
+                    }
+                } else {
                 VStack(spacing: 6) {
                     ForEach(usage.rows, id: \.title) { row in
                         HStack {
@@ -140,6 +165,7 @@ struct OverviewPage: View {
                         }
                         .font(.system(size: 13))
                     }
+                }
                 }
                 PaceView(row: usage.short, now: store.now)
                 PaceView(row: usage.short == nil ? nil : usage.long, now: store.now, compact: true)
@@ -288,14 +314,6 @@ struct SettingsPage: View {
                 }
                 Toggle("Tell me when my limit resets", isOn: alerts.notifyOnReset)
                 Toggle("Only alert for the short limit", isOn: alerts.shortOnly)
-                Toggle("Quiet hours", isOn: alerts.quietEnabled)
-                if alerts.wrappedValue.quietEnabled {
-                    HStack {
-                        hourPicker(alerts.quietStartHour)
-                        Text("to")
-                        hourPicker(alerts.quietEndHour)
-                    }
-                }
             }
             section("Menu bar") {
                 if provider == .claude {
@@ -315,7 +333,8 @@ struct SettingsPage: View {
                             set: { store.rename(account, to: $0) }))
                             .textFieldStyle(.roundedBorder)
                         Spacer(minLength: 4)
-                        if store.state(account.id).signedOut {
+                        if !provider.needsSignIn {
+                        } else if store.state(account.id).signedOut {
                             Button("Sign in") { store.signIn(account) }.buttonStyle(.link).fixedSize()
                         } else {
                             Button("Sign out") { store.signOut(account) }.buttonStyle(.link).fixedSize()
@@ -360,20 +379,6 @@ struct SettingsPage: View {
             }
             Spacer(minLength: 0)
         }
-    }
-
-    private func hourPicker(_ binding: Binding<Int>) -> some View {
-        Picker("", selection: binding) {
-            ForEach(0..<24, id: \.self) { hour in
-                Text(Self.label(hour)).tag(hour)
-            }
-        }
-        .labelsHidden().fixedSize()
-    }
-
-    private static func label(_ hour: Int) -> String {
-        let h = hour % 12 == 0 ? 12 : hour % 12
-        return "\(h) \(hour < 12 ? "AM" : "PM")"
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {

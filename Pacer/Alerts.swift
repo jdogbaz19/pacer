@@ -3,9 +3,6 @@ import Foundation
 struct AlertSettings: Codable, Equatable {
     var thresholds: [Int] = [80, 95]
     var notifyOnReset = true
-    var quietEnabled = false
-    var quietStartHour = 22
-    var quietEndHour = 7
     var shortOnly = false
 
     static let key = "pacer.alertSettings", perProviderKey = "pacer.alertSettingsByProvider"
@@ -32,20 +29,10 @@ struct PacerAlert: Equatable {
 }
 
 enum AlertEngine {
-    static func isQuiet(_ settings: AlertSettings, now: Date, calendar: Calendar = .current) -> Bool {
-        guard settings.quietEnabled, settings.quietStartHour != settings.quietEndHour else { return false }
-        let hour = calendar.component(.hour, from: now)
-        let (start, end) = (settings.quietStartHour, settings.quietEndHour)
-        return start < end ? (hour >= start && hour < end) : (hour >= start || hour < end)
-    }
-
     /// Alerts to send for a fresh reading. Threshold alerts fire once per window for the highest threshold
-    /// crossed; a "fresh again" alert fires when a heavily used limit drops back down. Nothing is recorded
-    /// as sent during quiet hours, so a still-high limit alerts once they end.
+    /// crossed; a "fresh again" alert fires when a heavily used limit drops back down.
     static func alerts(label: String, accountID: UUID, previous: UsageSnapshot?, current: UsageSnapshot,
-                       settings: AlertSettings, now: Date, notified: inout Set<String>,
-                       calendar: Calendar = .current) -> [PacerAlert] {
-        guard !isQuiet(settings, now: now, calendar: calendar) else { return [] }
+                       settings: AlertSettings, now: Date, notified: inout Set<String>) -> [PacerAlert] {
         var result: [PacerAlert] = []
         let rows = settings.shortOnly ? [current.short].compactMap { $0 } : [current.short, current.long].compactMap { $0 }
 

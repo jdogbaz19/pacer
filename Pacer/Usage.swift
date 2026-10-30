@@ -34,7 +34,7 @@ struct UsageResponse: Decodable {
 }
 
 enum UsageError: LocalizedError {
-    case signedOut, challenge, rateLimited, http(Int), network, unexpected
+    case signedOut, challenge, rateLimited, http(Int), network, unexpected, appNotRunning
 
     var errorDescription: String? {
         switch self {
@@ -44,14 +44,17 @@ enum UsageError: LocalizedError {
         case .http(let code): "Server error (\(code))"
         case .network: "Can't reach claude.ai"
         case .unexpected: "Unexpected response from claude.ai"
+        case .appNotRunning: "Open the Gemini app to see its usage"
         }
     }
 }
 
 enum Provider: String, CaseIterable, Identifiable, Codable {
-    case claude = "Claude", chatgpt = "ChatGPT", gemini = "Gemini"
+    case claude = "Claude", chatgpt = "ChatGPT", gemini = "Gemini", geminiApp = "Gemini App"
     var id: String { rawValue }
     var isAvailable: Bool { true }
+    /// The Gemini App is read from the Gemini Mac app on this computer, so there is nothing to sign in to.
+    var needsSignIn: Bool { self != .geminiApp }
 }
 
 /// One limit shown in the menu: a percentage used and when it resets.
@@ -63,13 +66,19 @@ struct LimitRow {
     var windowSeconds: Double? = nil
 }
 
+/// A named set of limits, e.g. Gemini's "Claude and GPT models" with its 5-hour and weekly limits.
+struct LimitGroup {
+    let name: String
+    let rows: [LimitRow]
+}
+
 /// Provider-neutral usage. `short` drives the outer ring, `long` the inner ring.
 struct UsageSnapshot {
     var short: LimitRow?
     var long: LimitRow?
     var extras: [LimitRow] = []
-    /// Gemini only: the model groups the usage page lists, and which one `short`/`long` come from.
-    var groups: [String] = []
+    /// Gemini only: the model groups and their limits, and which group `short`/`long` come from.
+    var groups: [LimitGroup] = []
     var group: String?
 
     /// The window whose reset time is shown as the countdown.
@@ -85,6 +94,7 @@ struct UsageSnapshot {
         case .claude: return try claude(Data(body.utf8))
         case .chatgpt: return try chatgpt(Data(body.utf8))
         case .gemini: return try gemini(Data(body.utf8), group: group)
+        case .geminiApp: return try geminiApp(Data(body.utf8), group: group)
         }
     }
 
@@ -171,7 +181,7 @@ extension UsageSnapshot {
         let long = chosen.limits.first { $0.label.lowercased().contains("weekly") }
         let short = chosen.limits.first { !$0.label.lowercased().contains("weekly") }
         var snapshot = UsageSnapshot(short: row(short), long: row(long))
-        snapshot.groups = page.groups.map(\.name)
+        snapshot.groups = page.groups.map { group in LimitGroup(name: group.name, rows: group.limits.compactMap(row)) }
         snapshot.group = chosen.name
         return snapshot
     }
