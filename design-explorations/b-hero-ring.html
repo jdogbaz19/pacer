@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pacer B: Hero ring</title>
+<style>
+  :root {
+    --stage: #101012;
+    --panel: #1c1c1e;
+    --card: #2c2c2e;
+    --line: rgba(255, 255, 255, 0.09);
+    --track: rgba(255, 255, 255, 0.12);
+    --seg-bg: rgba(118, 118, 128, 0.24);
+    --seg-on: #636366;
+    --text: #f5f5f7;
+    --text2: #c7c7cc;
+    --text3: #a1a1a8;
+    --green: #32d74b;
+    --orange: #ff9f0a;
+    --red: #ff453a;
+    --use: #8e8e93;
+    --fresh: rgba(50, 215, 75, 0.28);
+    --lock: rgba(255, 69, 58, 0.45);
+    --mbar: #1e1e20;
+    --tick: #f5f5f7;
+    --shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+    --c-claude: #5e9bff;
+    --c-chatgpt: #bf5af2;
+    --c-gemini: #ff375f;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --stage: #d9d9de;
+      --panel: #f2f2f7;
+      --card: #ffffff;
+      --line: rgba(0, 0, 0, 0.08);
+      --track: rgba(0, 0, 0, 0.09);
+      --seg-bg: rgba(118, 118, 128, 0.12);
+      --seg-on: #ffffff;
+      --text: #1c1c1e;
+      --text2: #3a3a3c;
+      --text3: #6c6c70;
+      --green: #248a3d;
+      --orange: #c76a00;
+      --red: #d70015;
+      --use: #aeaeb2;
+      --fresh: rgba(36, 138, 61, 0.22);
+      --lock: rgba(215, 0, 21, 0.38);
+      --mbar: #e9e9ee;
+      --tick: #1c1c1e;
+      --shadow: 0 14px 40px rgba(0, 0, 0, 0.18);
+      --c-claude: #1f6feb;
+      --c-chatgpt: #8e3bd1;
+      --c-gemini: #d6246e;
+      color-scheme: light;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--stage);
+    color: var(--text);
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 40px 32px 64px;
+  }
+  button { font: inherit; color: inherit; }
+  .wrap { max-width: 1460px; margin: 0 auto; }
+  .page { margin: 0 0 4px; font-size: 20px; font-weight: 700; }
+  .lede { margin: 0 0 22px; font-size: 13px; color: var(--text3); }
+
+  /* Menu bar strip (24px) */
+  .menubar {
+    height: 24px;
+    width: 100%;
+    background: var(--mbar);
+    border-radius: 6px;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 14px;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .mb-item { display: flex; align-items: center; gap: 6px; padding: 1px 7px; border-radius: 5px; }
+  .mb-item.hl { background: rgba(127, 127, 127, 0.28); }
+  .mb-item svg { width: 16px; height: 16px; flex: none; }
+  .mb-batt {
+    width: 22px; height: 11px; border: 1.5px solid var(--text2); border-radius: 3px; position: relative;
+  }
+  .mb-batt::after { content: ""; position: absolute; left: 2px; top: 2px; bottom: 2px; width: 12px; background: var(--text2); border-radius: 1px; }
+  .mb-clock { font-weight: 500; color: var(--text); }
+
+  /* Frames */
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 44px 40px;
+    justify-content: center;
+    align-items: flex-start;
+    margin-top: 0;
+  }
+  .pop { margin: 0; width: 320px; display: flex; flex-direction: column; align-items: center; }
+  .arrow {
+    width: 0; height: 0;
+    border-left: 10px solid transparent;
+    border-right: 10px solid transparent;
+    border-bottom: 10px solid var(--panel);
+    margin-bottom: -1px;
+  }
+  .frame {
+    width: 320px;
+    height: 600px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  figcaption {
+    width: 320px;
+    margin-top: 16px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text2);
+  }
+  figcaption p { margin: 0 0 6px; }
+  figcaption b { color: var(--text); font-weight: 600; }
+
+  /* Shared frame parts */
+  .top {
+    height: 52px; flex: none;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px 0;
+  }
+  .switch {
+    display: inline-flex; align-items: center; gap: 8px;
+    height: 32px; padding: 0 10px 0 12px;
+    border: 0; border-radius: 16px;
+    background: var(--card);
+    font-size: 14px; font-weight: 600;
+    cursor: pointer;
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--d); display: inline-block; flex: none; }
+  .chev { width: 12px; height: 12px; fill: none; stroke: var(--text3); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .upd { display: flex; align-items: center; gap: 2px; font-size: 13px; color: var(--text3); font-variant-numeric: tabular-nums; }
+  .icon {
+    width: 28px; height: 28px; border: 0; padding: 0; border-radius: 14px;
+    background: transparent; color: var(--text2);
+    display: grid; place-items: center; cursor: pointer;
+  }
+  .icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  .body {
+    flex: 1; min-height: 0;
+    padding: 6px 16px 0;
+    display: flex; flex-direction: column; gap: 12px;
+    overflow: hidden;
+  }
+  .tabs {
+    height: 64px; flex: none;
+    border-top: 1px solid var(--line);
+    display: flex; justify-content: space-around; align-items: flex-start;
+    padding: 8px 8px 0;
+    background: var(--panel);
+  }
+  .tab {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px;
+    border: 0; background: none; padding: 0; cursor: pointer;
+    color: var(--text3); font-size: 11px; font-weight: 500;
+  }
+  .tab svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .tab.on { color: var(--text); font-weight: 600; }
+
+  .card { background: var(--card); border-radius: 12px; padding: 10px 12px; flex: none; }
+  .card .hd { display: flex; justify-content: space-between; font-size: 13px; color: var(--text2); margin-bottom: 6px; }
+  .card .hd .g { color: var(--green); font-weight: 600; }
+  .card .hd b { color: var(--text); font-weight: 600; }
+  .card p { margin: 6px 0 0; font-size: 13px; color: var(--text2); }
+  .title { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+  .sub { margin: -8px 0 0; font-size: 13px; color: var(--text3); }
+
+  /* Screen 1: Now */
+  .hero { position: relative; width: 240px; height: 240px; margin: 0 auto; flex: none; }
+  .ring { width: 240px; height: 240px; display: block; }
+  .track { fill: none; stroke: var(--track); stroke-width: 14; }
+  .arc { fill: none; stroke-width: 14; stroke-linecap: round; }
+  .tick { stroke: var(--tick); stroke-width: 3.2; stroke-linecap: round; }
+  .tlabel { fill: var(--text2); font-size: 14px; font-weight: 600; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+  .center {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  }
+  .center .k { font-size: 12px; font-weight: 600; color: var(--text3); text-transform: uppercase; letter-spacing: 0.06em; }
+  .pct { font-size: 60px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .pct small { font-size: 26px; font-weight: 600; margin-left: 2px; }
+  .center .rs { font-size: 13px; color: var(--text2); }
+  .pace { margin: 0; font-size: 13px; line-height: 1.4; color: var(--text2); flex: none; }
+  .o { color: var(--orange); font-weight: 600; }
+  .row-v { display: flex; justify-content: space-between; font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .bar { height: 5px; border-radius: 3px; background: var(--track); margin: 4px 0 8px; overflow: hidden; }
+  .bar:last-child { margin-bottom: 0; }
+  .bar i { display: block; height: 100%; border-radius: 3px; }
+  .rec {
+    width: 100%; flex: none;
+    border: 0; text-align: left; cursor: pointer;
+    background: var(--card); border-radius: 12px; padding: 10px 12px;
+    display: flex; align-items: center; gap: 10px;
+    font-size: 13px; line-height: 1.35; color: var(--text);
+  }
+  .rec b { font-weight: 600; }
+  .rec .sub2 { color: var(--text2); }
+  .gd { width: 10px; height: 10px; border-radius: 50%; background: var(--green); flex: none; }
+  .rec .chev { margin-left: auto; }
+
+  /* Screen 2: History */
+  .seg {
+    display: flex; height: 30px; padding: 2px; border-radius: 9px; background: var(--seg-bg); flex: none;
+  }
+  .seg span { flex: 1; text-align: center; line-height: 26px; font-size: 13px; border-radius: 7px; color: var(--text2); }
+  .seg .on { background: var(--seg-on); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
+  .chart-card { padding: 12px 12px 10px; }
+  .chart { position: relative; display: flex; justify-content: space-between; height: 160px; padding: 0 2px; }
+  .col { width: 30px; height: 160px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+  .col .v { height: 16px; line-height: 16px; margin-bottom: 4px; font-size: 12px; color: var(--text2); font-variant-numeric: tabular-nums; }
+  .col .b { width: 24px; border-radius: 6px 6px 3px 3px; }
+  .col .d { height: 16px; line-height: 16px; margin-top: 4px; font-size: 12px; color: var(--text3); }
+  .ln {
+    position: absolute; left: 0; right: 0; bottom: 122px;
+    border-top: 1.5px dashed var(--text3);
+  }
+  .ln span { position: absolute; left: 0; top: -17px; font-size: 12px; color: var(--text3); }
+  .big { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+  .big span { font-size: 14px; font-weight: 500; color: var(--text2); margin-left: 4px; }
+
+  /* Screen 3: Plan */
+  .tl { position: relative; display: flex; flex-direction: column; gap: 14px; margin-top: 4px; }
+  .lh { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; margin-bottom: 6px; }
+  .lh .nm { display: flex; align-items: center; gap: 7px; font-weight: 600; }
+  .lh .g { font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums; }
+  .trk { position: relative; height: 14px; border-radius: 5px; background: var(--fresh); overflow: hidden; }
+  .trk .u { position: absolute; top: 0; bottom: 0; left: 0; background: var(--use); }
+  .trk .l { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, var(--lock) 0 3px, transparent 3px 6px); }
+  .best {
+    position: absolute; top: -6px; bottom: 20px; width: 0;
+    border-left: 1.5px dashed var(--text); z-index: 2; pointer-events: none;
+  }
+  .axis { position: relative; height: 14px; margin-top: -2px; }
+  .axis span { position: absolute; top: 0; transform: translateX(-50%); font-size: 11px; color: var(--text3); white-space: nowrap; }
+  .axis span.first { transform: none; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text2); align-items: center; flex: none; }
+  .sw { display: inline-block; width: 12px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+  /* Screen 4: Settings */
+  .glabel { font-size: 12px; color: var(--text3); text-transform: uppercase; letter-spacing: 0.05em; padding: 0 4px; margin-bottom: -6px; flex: none; }
+  .grp { background: var(--card); border-radius: 12px; overflow: hidden; flex: none; }
+  .srow {
+    display: flex; align-items: center; gap: 10px;
+    height: 40px; padding: 0 12px;
+    font-size: 14px; color: var(--text);
+  }
+  .srow + .srow { border-top: 1px solid var(--line); }
+  .srow .val { margin-left: auto; font-size: 13px; color: var(--text2); white-space: nowrap; }
+  .srow .chev { margin-left: 2px; }
+  .srow.blue { color: var(--text); }
+  .tog { margin-left: auto; width: 38px; height: 22px; border-radius: 11px; background: var(--green); position: relative; flex: none; }
+  .tog::after {
+    content: ""; position: absolute; top: 2px; right: 2px; width: 18px; height: 18px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  }
+  .foot { display: flex; justify-content: space-between; align-items: center; padding: 0 4px; font-size: 12px; color: var(--text3); flex: none; }
+  .quit {
+    border: 0; border-radius: 8px; padding: 5px 12px;
+    background: var(--card); color: var(--red); font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<!-- Icon sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-now" viewBox="0 0 24 24">
+      <path d="M4.5 16a8 8 0 1 1 15 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1"/>
+    </symbol>
+    <symbol id="i-history" viewBox="0 0 24 24">
+      <path d="M5 20v-7M12 20V5M19 20v-10"/>
+    </symbol>
+    <symbol id="i-plan" viewBox="0 0 24 24">
+      <rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>
+    </symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24">
+      <path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>
+    </symbol>
+    <symbol id="i-chev" viewBox="0 0 12 12">
+      <path d="M4.5 2.5L8.5 6l-4 3.5"/>
+    </symbol>
+    <symbol id="i-down" viewBox="0 0 12 12">
+      <path d="M2.5 4.5l3.5 3 3.5-3"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <h1 class="page">Pacer, design B: one account, a hero ring, a bottom bar</h1>
+  <p class="lede">Sample data at 11:37 PM. Dark by default; follows light mode when the system is set to light.</p>
+
+  <!-- Menu bar item, 24px strip -->
+  <div class="menubar" role="img" aria-label="Menu bar strip with the Pacer item">
+    <span class="mb-item hl">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="8" cy="8" r="6" fill="none" stroke="var(--track)" stroke-width="2.4" style="stroke:rgba(127,127,127,.35)"/>
+        <circle cx="8" cy="8" r="6" fill="none" stroke="#ff453a" stroke-width="2.4" pathLength="100" stroke-dasharray="88 100" stroke-linecap="round" transform="rotate(-90 8 8)"/>
+      </svg>
+      <span style="color:var(--red)">88%</span>
+      <span>· 1h 40m</span>
+    </span>
+    <span class="mb-batt" aria-hidden="true"></span>
+    <span class="mb-clock">Mon Nov 6  11:37 PM</span>
+  </div>
+  <figcaption style="margin-top:12px">
+    <p><b>Menu bar: one ring, for the account that most needs attention.</b> It shows the percent and the time until reset.</p>
+    <p>Fixes #7 and the 5-style choice: one honest default, and the bar stays readable at 24px.</p>
+    <p>Here it is ChatGPT at 88%, in red. Ring colors per account sit in Settings.</p>
+  </figcaption>
+
+  <div class="row" style="margin-top:36px">
+
+    <!-- FRAME 1: NOW -->
+    <figure class="pop">
+      <div class="arrow"></div>
+      <div class="frame" role="group" aria-label="Now, Claude Work">
+        <header class="top">
+          <button class="switch" aria-label="Switch account, Claude Work">
+            <i class="dot" style="--d: var(--c-claude)"></i>Claude Work
+            <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><use href="#i-down"/></svg>
+          </button>
+          <span class="upd">11:37 PM
+            <button class="icon" title="Refresh" aria-label="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
+          </span>
+        </header>
+
+        <main class="body">
+          <section class="hero" aria-label="5-hour session 72 percent">
+            <svg class="ring" viewBox="0 0 260 260" aria-hidden="true">
+              <circle class="track" cx="130" cy="130" r="92"/>
+              <circle class="arc" cx="130" cy="130" r="92" pathLength="100" stroke-dasharray="72 100" transform="rotate(-90 130 130)" style="stroke: var(--orange)"/>
+              <!-- pace tick at 57% of the 5-hour window (2h 51m elapsed of 5h) -->
+              <line class="tick" x1="95.94" y1="202.39" x2="85.72" y2="224.10"/>
+              <text class="tlabel" x="74" y="242" text-anchor="end">even pace</text>
+            </svg>
+            <div class="center">
+              <span class="k">5-hour</span>
+              <span class="pct">72<small>%</small></span>
+              <span class="rs">resets in 2h 9m</span>
+            </div>
+          </section>
+
+          <p class="pace">At this pace you hit the limit in <span class="o">1h 7m</span>, 1h 3m before the reset.</p>
+
+          <section class="card" aria-label="Weekly">
+            <div class="hd"><b>Weekly</b><span class="g">on pace · resets 3d 6h</span></div>
+            <div class="row-v"><span>All models</span><span>38%</span></div>
+            <div class="bar"><i style="width:38%; background: var(--green)"></i></div>
+            <div class="row-v"><span>Sonnet</span><span>21%</span></div>
+            <div class="bar"><i style="width:21%; background: var(--green)"></i></div>
+          </section>
+
+          <button class="rec">
+            <i class="gd" aria-hidden="true"></i>
+            <span><b>Gemini has 46% free</b><br><span class="sub2">of its 5-hour limit at reset</span></span>
+            <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><use href="#i-chev"/></svg>
+          </button>
+        </main>
+
+        <nav class="tabs" aria-label="Main">
+          <button class="tab on"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-now"/></svg>Now</button>
+          <button class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-history"/></svg>History</button>
+          <button class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plan"/></svg>Plan</button>
+          <button class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg>Settings</button>
+        </nav>
+      </div>
+      <figcaption>
+        <p><b>Now: one account, one honest ring.</b> The center is the 5-hour percent, the countdown sits under it, and the tick on the ring is labelled "even pace".</p>
+        <p>Fixes #2 and #3: the percent is in the ring, and the answer reads top to bottom: how full, when you run out.</p>
+        <p>Fixes #1 and #6: one switcher at the top replaces the chips and the duplicate ring row. The tab bar is the only navigation.</p>
+      </figcaption>
+    </figure>
+
+    <!-- FRAME 2: HISTORY (with streaks) -->
+    <figure class="pop">
+      <div class="arrow"></div>
+      <div class="frame" role="group" aria-label="History, Claude Work">
+        <header class="top">
+          <button class="switch" aria-label="Switch account, Claude Work">
+            <i class="dot" style="--d: var(--c-claude)"></i>Claude Work
+            <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><use href="#i-down"/></svg>
+          </button>
+          <span class="upd">11:37 PM
+            <button class="icon" title="Refresh" aria-label="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
+          </span>
+        </header>
+
+        <main class="body">
+          <h2 class="title">History</h2>
+          <div class="seg" role="tablist" aria-label="Range">
+            <span class="on">7 days</span>
+            <span>30 days</span>
+          </div>
+
+          <section class="card chart-card" aria-label="Peak percent per day">
+            <div class="hd" style="margin-bottom:8px"><b>Peak % per day</b><span style="color:var(--text3)">85% line</span></div>
+            <div class="chart">
+              <div class="ln"><span>85%</span></div>
+
+              <div class="col"><span class="v">69</span><div class="b" style="height:83px; background: var(--orange)"></div><span class="d">Tue</span></div>
+              <div class="col"><span class="v">88</span><div class="b" style="height:106px; background: var(--red)"></div><span class="d">Wed</span></div>
+              <div class="col"><span class="v">54</span><div class="b" style="height:65px; background: var(--green)"></div><span class="d">Thu</span></div>
+              <div class="col"><span class="v">35</span><div class="b" style="height:42px; background: var(--green)"></div><span class="d">Fri</span></div>
+              <div class="col"><span class="v">100</span><div class="b" style="height:120px; background: var(--red)"></div><span class="d">Sat</span></div>
+              <div class="col"><span class="v">63</span><div class="b" style="height:76px; background: var(--orange)"></div><span class="d">Sun</span></div>
+              <div class="col"><span class="v">72</span><div class="b" style="height:86px; background: var(--orange)"></div><span class="d">Mon</span></div>
+            </div>
+          </section>
+
+          <section class="card" aria-label="Streak">
+            <div class="hd"><b>Streak</b><span>Claude Work</span></div>
+            <div class="big">2 days <span>under 85% in a row</span></div>
+            <p>Sunday and Monday. Longest run this week: 2 days.</p>
+          </section>
+        </main>
+
+        <nav class="tabs" aria-label="Main">
+          <button class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-now"/></svg>Now</button>
+          <button class="tab on"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-history"/></svg>History</button>
+          <button class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plan"/></svg>Plan</button>
+          <button class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg>Settings</button>
+        </nav>
+      </div>
+      <figcaption>
+        <p><b>History: 7 or 30 days of peak %,</b> read against the 85% line. The streak is one card under the chart.</p>
+        <p>Fixes #1: streaks no longer sit behind a second Plan/Streaks switch inside Insights.</p>
+        <p>Same switcher and tab bar as Now, so nothing moves when you change screens.</p>
+      </figcaption>
+    </figure>
+
+    <!-- FRAME 3: PLAN -->
+    <figure class="pop">
+      <div class="arrow"></div>
+      <div class="frame" role="group" aria-label="Plan, Claude Work">
+        <header class="top">
+          <button class="switch" aria-label="Switch account, Claude Work">
+            <i class="dot" style="--d: var(--c-claude)"></i>Claude Work
+            <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><use href="#i-down"/></svg>
+          </button>
+          <span class="upd">11:37 PM
+            <button class="icon" title="Refresh" aria-label="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
+          </span>
+        </header>
+
+        <main class="body">
+          <h2 class="title">Plan</h2>
+          <p class="sub">Next 24 hours, from 11:37 PM</p>
+
+          <div class="tl">
+            <div class="lane">
+              <div class="lh"><span class="nm"><i class="dot" style="--d: var(--c-claude)"></i>Claude Work</span><span class="g">locked 12:44 to 1:46 AM</span></div>
+              <div class="trk">
+                <div class="u" style="width:4.67%"></div>
+                <div class="l" style="left:4.67%; width:4.29%"></div>
+              </div>
+            </div>
+            <div class="lane">
+              <div class="lh"><span class="nm"><i class="dot" style="--d: var(--c-chatgpt)"></i>ChatGPT</span><span class="g">back at 1:17 AM</span></div>
+              <div class="trk">
+                <div class="u" style="width:6.94%"></div>
+              </div>
+            </div>
+            <div class="lane">
+              <div class="lh"><span class="nm"><i class="dot" style="--d: var(--c-gemini)"></i>Gemini</span><span class="g">back at 2:57 AM</span></div>
+              <div class="trk">
+                <div class="u" style="width:13.88%"></div>
+              </div>
+            </div>
+            <div class="best" style="left:6.94%"></div>
+            <div class="axis">
+              <span class="first" style="left:0">Now</span>
+              <span style="left:14.1%">3A</span>
+              <span style="left:30.8%">7A</span>
+              <span style="left:47.5%">11A</span>
+              <span style="left:64.1%">3P</span>
+              <span style="left:80.8%">7P</span>
+              <span style="left:97.5%">11P</span>
+            </div>
+          </div>
+
+          <div class="legend">
+            <span><i class="sw" style="background: var(--use)"></i>In use</span>
+            <span><i class="sw" style="background: repeating-linear-gradient(135deg, var(--lock) 0 2px, transparent 2px 4px), var(--fresh)"></i>Locked out</span>
+            <span><i class="sw" style="background: var(--fresh)"></i>Fresh</span>
+          </div>
+
+          <section class="card" aria-label="Best window">
+            <div class="hd"><b>Best window: 1:17 AM</b><span></span></div>
+            <p>Start a long ChatGPT task then. ChatGPT resets at that time, so the task starts with a full 5-hour limit.</p>
+          </section>
+        </main>
+
+        <nav class="tabs" aria-label="Main">
+          <button class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-now"/></svg>Now</button>
+          <button class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-history"/></svg>History</button>
+          <button class="tab on"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plan"/></svg>Plan</button>
+          <button class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg>Settings</button>
+        </nav>
+      </div>
+      <figcaption>
+        <p><b>Plan: next 24 hours for each account,</b> drawn as in use, locked out or fresh, with the best start time marked.</p>
+        <p>Fixes #2: "when do I run out, and what do I use instead" is answered with a picture, not gray sentences.</p>
+        <p>The dashed line is the best window: ChatGPT resets at 1:17 AM.</p>
+      </figcaption>
+    </figure>
+
+    <!-- FRAME 4: SETTINGS -->
+    <figure class="pop">
+      <div class="arrow"></div>
+      <div class="frame" role="group" aria-label="Settings">
+        <header class="top">
+          <h2 class="title">Settings</h2>
+        </header>
+
+        <main class="body">
+          <div class="glabel">Menu bar</div>
+          <section class="grp">
+            <div class="srow">Shows <span class="val">Busiest account</span>
+              <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><use href="#i-chev"/></svg></div>
+            <div class="srow">Style <span class="val">Ring</span>
+              <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><use href="#i-chev"/></svg></div>
+            <div class="srow">Pulse near the limit <span class="tog" role="switch" aria-checked="true" aria-label="Pulse near the limit"></span></div>
+          </section>
+
+          <div class="glabel">Accounts</div>
+          <section class="grp">
+            <div class="srow"><i class="dot" style="--d: var(--c-claude)"></i>Claude Work <span class="val">Ring colors</span>
+              <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><use href="#i-chev"/></svg></div>
+            <div class="srow"><i class="dot" style="--d: var(--c-chatgpt)"></i>ChatGPT <span class="val">Ring colors</span>
+              <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><use href="#i-chev"/></svg></div>
+            <div class="srow"><i class="dot" style="--d: var(--c-gemini)"></i>Gemini <span class="val">Gemini Models</span>
+              <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><use href="#i-chev"/></svg></div>
+          </section>
+
+          <div class="glabel">General</div>
+          <section class="grp">
+            <div class="srow">Alerts <span class="val">85% and on reset</span>
+              <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><use href="#i-chev"/></svg></div>
+            <div class="srow">Launch at login <span class="tog" role="switch" aria-checked="true" aria-label="Launch at login"></span></div>
+          </section>
+
+          <div class="foot">
+            <span>Pacer 1.0.1 (15) · Brawley Developments</span>
+            <button class="quit">Quit</button>
+          </div>
+        </main>
+
+        <nav class="tabs" aria-label="Main">
+          <button class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-now"/></svg>Now</button>
+          <button class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-history"/></svg>History</button>
+          <button class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plan"/></svg>Plan</button>
+          <button class="tab on"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg>Settings</button>
+        </nav>
+      </div>
+      <figcaption>
+        <p><b>Settings: one grouped list with drill-down rows,</b> like System Settings. Each row opens one detail page.</p>
+        <p>Fixes #5 and #6: no 5-icon tab row and no long form. Gemini's group is picked in its own row, so the duplicate control is gone.</p>
+        <p>Add account lives in the switcher's menu, not in this list.</p>
+      </figcaption>
+    </figure>
+
+  </div>
+</div>
+</body>
+</html>

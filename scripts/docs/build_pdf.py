@@ -21,7 +21,7 @@ def keep_with_next(m):
         if first and first.group(2).strip():
             # Split the list in two, styled to read as one.
             return (f'<div style="page-break-inside:avoid">{heading}<{tag} class="head">{first.group(1)}</{tag}></div>'
-                    f'<{tag} class="rest">{first.group(2)}</{tag}>')
+                    f'<{tag} class="rest"{" start=2" if tag == "ol" else ""}>{first.group(2)}</{tag}>')
     return f'<div style="page-break-inside:avoid">{heading}{block}</div>'
 body = re.sub(r'(<h[23]>.*?</h[23]>)\s*(<(p|div|table|pre)\b.*?</\3>|<(ul|ol)>.*?</\4>)', keep_with_next, body, flags=re.S)
 css = """*{-webkit-print-color-adjust:exact;print-color-adjust:exact}

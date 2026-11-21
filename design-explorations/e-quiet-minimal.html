@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pacer E: quiet minimal</title>
+<style>
+  :root{
+    --bd:#121214;
+    --cap:#B4B4BA;
+    --bg:#1C1C1E;
+    --fg:#F5F5F7;
+    --fg2:#BCBCC2;
+    --fg3:#98989F;
+    --track:#3A3A3C;
+    --bar:#8E8E93;
+    --or:#FF9F0A;
+    --rd:#FF6961;
+    --ac:#0A84FF;
+    --ln:rgba(255,255,255,.1);
+    --menu:#2A2A2C;
+    --mbhl:rgba(255,255,255,.12);
+    --menu-fg:#F5F5F7;
+    --tog:#F5F5F7;
+    --tog-knob:#1C1C1E;
+  }
+  @media (prefers-color-scheme: light){
+    :root{
+      --bd:#DCDCE1;
+      --cap:#3A3A3C;
+      --bg:#FFFFFF;
+      --fg:#1D1D1F;
+      --fg2:#3A3A3C;
+      --fg3:#6E6E73;
+      --track:#E5E5EA;
+      --bar:#8E8E93;
+      --or:#B35F00;
+      --rd:#D70015;
+      --ac:#0066CC;
+      --ln:rgba(0,0,0,.09);
+      --menu:#E9E9EC;
+      --mbhl:rgba(0,0,0,.08);
+      --menu-fg:#1D1D1F;
+      --tog:#1D1D1F;
+      --tog-knob:#FFFFFF;
+    }
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    background:var(--bd);
+    color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+    font-size:13px;
+    line-height:1.35;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  p{margin:0}
+  .stage{max-width:1160px;margin:0 auto;padding:40px 24px 56px}
+
+  /* menu bar strip */
+  .mbstrip{
+    height:24px;background:var(--menu);border-radius:6px;
+    display:flex;justify-content:flex-end;align-items:center;gap:14px;
+    padding:0 12px;color:var(--menu-fg);font-size:13px;
+    font-variant-numeric:tabular-nums;
+  }
+  .mbstrip .clock{color:var(--fg2)}
+  .mb{display:flex;align-items:center;gap:6px;height:20px;padding:0 6px;border-radius:4px;white-space:nowrap}
+  .mb.hl{background:var(--mbhl)}
+  .mbcap{margin:8px 0 0;color:var(--cap);font-size:13px}
+
+  .frames{display:flex;flex-wrap:wrap;gap:40px;justify-content:center;margin-top:36px;align-items:flex-start}
+  .frame{margin:0;width:320px}
+  .panel{
+    width:320px;height:360px;border-radius:12px;background:var(--bg);
+    border:1px solid var(--ln);box-shadow:0 18px 44px rgba(0,0,0,.35);
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  .pbody{flex:1;min-height:0;overflow:auto;padding:14px 16px 12px;display:flex;flex-direction:column}
+  .pbody::-webkit-scrollbar{width:0}
+  .frame figcaption{margin-top:14px;color:var(--cap);font-size:13px;line-height:1.4}
+  .frame figcaption p{margin-bottom:6px}
+  .frame figcaption b{color:var(--fg)}
+
+  /* shared pieces */
+  .ph{display:flex;align-items:center;gap:8px;min-height:24px}
+  .ph .ttl{font-weight:600;font-size:13px}
+  .ph .sp{flex:1}
+  .cap-l{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3);font-weight:600}
+  .ib{width:24px;height:24px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--fg2)}
+  .ib:hover{background:var(--track)}
+  .back{margin-left:-6px}
+  .lk{color:var(--fg3);font-size:13px}
+  .lk:hover{color:var(--fg)}
+  .or{color:var(--or)}
+  .rd{color:var(--rd)}
+  .tabular{font-variant-numeric:tabular-nums}
+
+  .hero{display:flex;align-items:flex-end;gap:12px;margin-top:14px}
+  .big{font-size:44px;font-weight:300;letter-spacing:-.02em;line-height:1;font-variant-numeric:tabular-nums}
+  .big small{font-size:20px;font-weight:400;margin-left:2px;color:var(--fg3)}
+  .big.or small,.big.rd small{color:inherit}
+  .ht{padding-bottom:3px}
+  .ht .t1{font-size:13px;color:var(--fg)}
+  .ht .t2{color:var(--fg3)}
+
+  .bar{height:4px;border-radius:2px;background:var(--track);overflow:hidden;position:relative}
+  .bar i{display:block;height:100%;background:var(--bar);border-radius:2px}
+  .bar i.or{background:var(--or)}
+  .bar i.rd{background:var(--rd)}
+
+  .primary{
+    margin-top:10px;width:100%;height:30px;border-radius:8px;background:var(--ac);
+    color:#fff;font-weight:600;font-size:13px;
+  }
+  .primary:hover{filter:brightness(1.08)}
+  .rule{height:1px;background:var(--ln);margin:14px 0 0}
+  .list{list-style:none;margin:12px 0 0;padding:0}
+  .acct{padding:9px 0 10px;border-bottom:1px solid var(--ln);cursor:pointer}
+  .acct:last-child{border-bottom:0}
+  .acct:hover .nm{color:var(--fg)}
+  .r1{display:flex;align-items:center;gap:10px}
+  .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nm em{font-style:normal;color:var(--fg3);margin-left:6px}
+  .pv{width:38px;text-align:right;font-variant-numeric:tabular-nums}
+  .acct .bar{margin-top:7px}
+  .spark{stroke:var(--fg3);fill:none;stroke-width:1.2;stroke-linejoin:round;stroke-linecap:round;flex:none}
+  .pf{margin-top:auto;padding-top:10px;display:flex;justify-content:space-between;align-items:center;color:var(--fg3)}
+
+  /* detail */
+  .pace{color:var(--fg2);margin-top:10px}
+  .seg{display:flex;gap:16px;border-bottom:1px solid var(--ln);margin-top:14px}
+  .seg button{color:var(--fg3);padding:7px 0 8px;position:relative;font-size:13px}
+  .seg button[aria-selected="true"]{color:var(--fg);font-weight:600}
+  .seg button[aria-selected="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--fg);border-radius:1px}
+  .pane{padding-top:14px}
+  .pane[hidden]{display:none}
+  .chart{height:96px;display:flex;align-items:flex-end;gap:8px;padding-top:14px}
+  .col{flex:1;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px}
+  .col b{font-size:11px;font-weight:500;color:var(--fg2);font-variant-numeric:tabular-nums}
+  .colbar{width:100%;background:var(--bar);border-radius:3px 3px 1px 1px;opacity:1}
+  .col span{font-size:11px;color:var(--fg3)}
+  .meta{color:var(--fg3);margin-top:12px}
+  .meta b{color:var(--fg2);font-weight:600}
+  .note{color:var(--fg3);margin-top:6px}
+  .tog-row{display:flex;gap:6px;align-items:center}
+  .plan{display:grid;grid-template-columns:62px 1fr;gap:9px 8px;align-items:center}
+  .plan .pn{color:var(--fg2)}
+  .strip{display:grid;grid-template-columns:repeat(24,1fr);gap:1px;height:10px}
+  .strip i{display:block;border-radius:1px}
+  i.u{background:var(--bar)}
+  i.l{background:repeating-linear-gradient(135deg,var(--fg3) 0 1.5px,transparent 1.5px 4px)}
+  i.f{box-shadow:inset 0 0 0 1px var(--fg3)}
+  .legend{display:flex;gap:12px;align-items:center;color:var(--fg3);margin-top:12px;font-size:13px}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:1px}
+  .axis{display:grid;grid-template-columns:62px 1fr;gap:8px;margin-top:2px}
+  .axis .ax{display:flex;justify-content:space-between;font-size:11px;color:var(--fg3)}
+  .sq{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;margin-top:4px}
+  .sq i{height:22px;border-radius:4px;background:var(--track)}
+  .sq i.ok{background:var(--fg2)}
+
+  /* settings */
+  .srow{display:flex;align-items:center;justify-content:space-between;height:34px;border-bottom:1px solid var(--ln);position:relative}
+  .srow:last-of-type{border-bottom:0}
+  .sw{width:34px;height:20px;border-radius:10px;background:var(--track);position:relative;flex:none;transition:background .15s}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--fg);transition:left .15s}
+  .sw[aria-checked="true"]{background:var(--tog)}
+  .sw[aria-checked="true"]::after{left:16px;background:var(--tog-knob)}
+  .dd{height:26px;padding:0 8px 0 6px;border-radius:6px;background:var(--track);display:inline-flex;align-items:center;gap:7px;color:var(--fg)}
+  .dd .chev{color:var(--fg3);font-size:11px;margin-left:2px}
+  .ddw{position:relative}
+  .ddl{
+    position:absolute;right:0;top:32px;width:262px;z-index:5;list-style:none;margin:0;padding:4px;
+    background:var(--bg);border:1px solid var(--ln);border-radius:9px;box-shadow:0 12px 30px rgba(0,0,0,.35);
+  }
+  .ddl[hidden]{display:none}
+  .ddl li{display:flex;align-items:center;justify-content:space-between;gap:8px;height:36px;padding:0 8px;border-radius:6px;cursor:pointer}
+  .ddl li:hover{background:var(--track)}
+  .ddl li[aria-selected="true"] .nmx{font-weight:600}
+  .ddl .nmx{color:var(--fg2);white-space:nowrap}
+  .ddprev{display:inline-flex;align-items:center}
+  .adv{margin-top:8px;border-top:1px solid var(--ln);padding-top:8px}
+  .adv summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;height:30px;color:var(--fg2)}
+  .adv summary::-webkit-details-marker{display:none}
+  .adv summary::after{content:"+";color:var(--fg3);font-size:16px}
+  .adv[open] summary::after{content:"\2212"}
+  .adv .srow{height:30px;color:var(--fg2)}
+  .adv .srow .v{color:var(--fg3)}
+  .adv .srow:last-child{border-bottom:0}
+  .fine{color:var(--fg3)}
+</style>
+</head>
+<body>
+<main class="stage">
+
+  <div>
+    <div class="mbstrip" id="mbstrip" aria-label="Menu bar">
+      <span class="mb hl" id="mb"></span>
+      <span class="clock">11:37 PM</span>
+    </div>
+    <p class="mbcap">Menu bar item. It shows only the account that needs attention, in the style picked in Settings, and updates live.</p>
+  </div>
+
+  <div class="frames">
+
+    <figure class="frame">
+      <section class="panel" id="p1" aria-label="Main screen">
+        <div class="pbody" id="p1body"></div>
+      </section>
+      <figcaption>
+        <p><b>1. Main screen.</b> One number answers "am I OK": the account that needs attention, with one action.</p>
+        <p>Solves: three layers of navigation before any data, and no hierarchy.</p>
+        <p>Accounts are a plain list with a sparkline and a 4px bar. Color appears only over 60%. Click an account to open it.</p>
+      </figcaption>
+    </figure>
+
+    <figure class="frame">
+      <section class="panel" id="p2" aria-label="Account detail">
+        <div class="pbody" id="p2body"></div>
+      </section>
+      <figcaption>
+        <p><b>2. Account detail, with a back arrow.</b> History, Plan and Streaks are one row of underlined tabs, not a second tab bar inside Insights.</p>
+        <p>Solves: the duplicate account chips and tab bars, and the full chart that only appears here.</p>
+        <p>Every screen is the same 360pt tall, so the panel never jumps under the cursor.</p>
+      </figcaption>
+    </figure>
+
+    <figure class="frame">
+      <section class="panel" id="p3" aria-label="Settings">
+        <div class="pbody">
+          <header class="ph">
+            <button class="ib back" aria-label="Back">
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2 4 7l5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <span class="ttl">Settings</span>
+            <span class="sp"></span>
+          </header>
+
+          <div class="srow" style="margin-top:12px">
+            <span>Menu bar</span>
+            <div class="ddw">
+              <button class="dd" id="ddBtn" aria-haspopup="listbox" aria-expanded="false">
+                <span class="ddprev" id="ddPrev"></span>
+                <span id="ddName">Pace bar</span>
+                <span class="chev">&#9662;</span>
+              </button>
+              <ul class="ddl" id="ddList" role="listbox" hidden>
+                <li role="option" data-style="rings"><span class="nmx">Rings</span><span class="ddprev" data-prev="rings"></span></li>
+                <li role="option" data-style="pace" aria-selected="true"><span class="nmx">Pace bar</span><span class="ddprev" data-prev="pace"></span></li>
+                <li role="option" data-style="spark"><span class="nmx">Sparkline</span><span class="ddprev" data-prev="spark"></span></li>
+                <li role="option" data-style="delta"><span class="nmx">Pace delta</span><span class="ddprev" data-prev="delta"></span></li>
+                <li role="option" data-style="ticker"><span class="nmx">Ticker</span><span class="ddprev" data-prev="ticker"></span></li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="srow"><span>Show usage %</span><button class="sw" role="switch" aria-checked="true" aria-label="Show usage percent"></button></div>
+          <div class="srow"><span>Show reset time</span><button class="sw" role="switch" aria-checked="true" aria-label="Show reset time"></button></div>
+          <div class="srow"><span>Alert at 60% and 85%</span><button class="sw" role="switch" aria-checked="true" aria-label="Alert at thresholds"></button></div>
+          <div class="srow"><span>Pulse near the limit</span><button class="sw" role="switch" aria-checked="true" aria-label="Pulse near limit"></button></div>
+          <div class="srow"><span>Launch at login</span><button class="sw" role="switch" aria-checked="true" aria-label="Launch at login"></button></div>
+
+          <details class="adv">
+            <summary>Advanced</summary>
+            <div class="srow"><span>Ring colors</span><span class="v">Per service &rsaquo;</span></div>
+            <div class="srow"><span>Menu bar text</span><span class="v">5-hour &#9662;</span></div>
+            <div class="srow"><span>Show busiest account</span><span class="v">Off</span></div>
+            <div class="srow"><span>Alerts per service</span><span class="v">&rsaquo;</span></div>
+            <div class="srow"><span>Accounts</span><span class="v">Rename, sign out &rsaquo;</span></div>
+          </details>
+
+          <footer class="pf" style="padding-top:14px">
+            <span class="fine">Pacer 1.0.1 (15)</span>
+            <button class="lk">Quit Pacer</button>
+          </footer>
+        </div>
+      </section>
+      <figcaption>
+        <p><b>3. Settings.</b> Six rows with inline switches, a style dropdown with a live menu bar preview, and one Advanced disclosure.</p>
+        <p>Solves: the long form, the five big tiles, and the duplicate Gemini picker, which now lives under Advanced.</p>
+        <p>Blue appears only on the primary button in the panel. Switches are neutral.</p>
+      </figcaption>
+    </figure>
+
+  </div>
+</main>
+
+<script>
+(function(){
+  // ---- sample data (from the brief; Gemini and Claude sparklines are illustrative) ----
+  function p(u,l,f){return 'u'.repeat(u)+'l'.repeat(l)+'f'.repeat(f)}
+  var ACCTS = [
+    {id:'claude', name:'Claude Work', s5:72, r5:'2h 9m', wk:38, wkr:'3d 6h', extra:'Sonnet 21%',
+     hist:[69,88,54,35,100,63,72], plan:p(2,3,19),
+     pace:'On pace to hit the limit 1h 7m from now, 1h 3m before reset.',
+     streak:[1,1,0,1,1,1,1,1,1,1,1,1]},
+    {id:'chatgpt', name:'ChatGPT', s5:88, r5:'1h 40m', wk:64, wkr:'2d 4h', extra:'',
+     hist:[40,55,62,71,80,70,88], plan:p(2,0,22),
+     pace:'Near its limit. A fresh window opens at 1:17 AM, when it resets.',
+     streak:[1,1,1,0,1,1,1,1,1,1,1,1]},
+    {id:'gemini', name:'Gemini', s5:18, r5:'3h 20m', wk:31, wkr:'4d 2h', extra:'Beta',
+     hist:[10,22,15,30,18,25,18], plan:p(6,0,18),
+     pace:'Gemini is in beta. 46% of its 5-hour limit is still free at reset.',
+     streak:[1,1,1,1,1,1,1,1,1,1,1,1],
+     note:'Gemini Models 18%  ·  Claude and GPT models 6%  ·  Gemini 4 Argon 44%'}
+  ];
+  var ATTN = ACCTS[1];
+
+  function sev(v){ return v>85 ? 'rd' : (v>=60 ? 'or' : ''); }
+  function ring(v, cls){
+    var r=5.5, c=2*Math.PI*r, col = cls==='rd' ? 'var(--rd)' : cls==='or' ? 'var(--or)' : 'var(--bar)';
+    return '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--track)" stroke-width="2"/>'+
+      '<circle cx="7" cy="7" r="5.5" fill="none" stroke="'+col+'" stroke-width="2" stroke-linecap="round" stroke-dasharray="'+(c*v/100).toFixed(1)+' '+c.toFixed(1)+'" transform="rotate(-90 7 7)"/></svg>';
+  }
+  function spark(vals, w, h, color){
+    var pts = vals.map(function(v,i){
+      return (i*w/(vals.length-1)).toFixed(1)+','+(h-1-(v/100)*(h-2)).toFixed(1);
+    }).join(' ');
+    return '<svg class="spark" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'" aria-hidden="true"><polyline points="'+pts+'"'+(color?' style="stroke:'+color+'"':'')+'/></svg>';
+  }
+  var BACK = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2 4 7l5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var GEAR = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 1.5v1.8M7 10.7v1.8M1.5 7h1.8M10.7 7h1.8M3.1 3.1l1.3 1.3M9.6 9.6l1.3 1.3M3.1 10.9l1.3-1.3M9.6 4.4l1.3-1.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+
+  // ---- main list (frame 1) ----
+  function renderList(){
+    return '<header class="ph"><span class="cap-l">Pacer</span><span class="sp"></span>'+
+      '<button class="ib" aria-label="Add account" title="Add account" style="font-size:16px">+</button>'+
+      '<button class="ib" aria-label="Settings" data-go="settings">'+GEAR+'</button></header>'+
+      '<div class="hero"><div class="big rd tabular">'+ATTN.s5+'<small>%</small></div>'+
+      '<div class="ht"><div class="t1">'+ATTN.name+' · 5-hour</div><div class="t2">Resets in '+ATTN.r5+'</div></div></div>'+
+      '<button class="primary">Use Gemini now · 46% free at reset</button>'+
+      '<div class="rule"></div>'+
+      '<div class="cap-l" style="margin-top:14px">Accounts</div>'+
+      '<ul class="list">'+ACCTS.map(function(a){
+        var cls = sev(a.s5);
+        return '<li class="acct" tabindex="0" data-open="'+a.id+'">'+
+          '<div class="r1"><span class="nm">'+a.name+'<em>'+a.r5+'</em></span>'+
+          spark(a.hist, 48, 14)+
+          '<span class="pv tabular '+cls+'">'+a.s5+'%</span></div>'+
+          '<div class="bar"><i class="'+cls+'" style="width:'+a.s5+'%"></i></div></li>';
+      }).join('')+'</ul>'+
+      '<footer class="pf"><span>Updated 11:37 PM</span><button class="lk" data-refresh>Refresh</button></footer>';
+  }
+
+  // ---- account detail (frame 2 and on tap in frame 1) ----
+  function renderDetail(a){
+    var cls = sev(a.s5);
+    var days=['Tue','Wed','Thu','Fri','Sat','Sun','Mon'];
+    var chart = '<div class="chart">'+a.hist.map(function(v,i){
+      return '<div class="col"><b>'+v+'</b><div class="colbar" style="height:'+(v*0.6).toFixed(0)+'px"></div><span>'+days[i]+'</span></div>';
+    }).join('')+'</div>';
+    var names = ['Claude','ChatGPT','Gemini'];
+    var planRows = ACCTS.map(function(x,i){
+      return '<span class="pn">'+names[i]+'</span><span class="strip">'+x.plan.split('').map(function(c){return '<i class="'+c+'"></i>';}).join('')+'</span>';
+    }).join('');
+    var sqs = a.streak.map(function(v){return '<i class="'+(v?'ok':'')+'"></i>';}).join('');
+    var under = a.streak.filter(function(v){return v;}).length;
+    return '<header class="ph"><button class="ib back" data-back aria-label="Back">'+BACK+'</button>'+
+      '<span class="ttl">'+a.name+'</span><span class="sp"></span></header>'+
+      '<div class="hero"><div class="big tabular '+cls+'">'+a.s5+'<small>%</small></div>'+
+      '<div class="ht"><div class="t1">5-hour session</div><div class="t2">Resets in '+a.r5+'</div></div></div>'+
+      '<div class="bar" style="margin-top:12px"><i class="'+cls+'" style="width:'+a.s5+'%"></i></div>'+
+      '<p class="pace">'+a.pace+'</p>'+
+      '<div class="seg" role="tablist">'+
+        '<button role="tab" aria-selected="true" data-pane="hist">History</button>'+
+        '<button role="tab" aria-selected="false" data-pane="plan">Plan</button>'+
+        '<button role="tab" aria-selected="false" data-pane="streak">Streaks</button></div>'+
+      '<section class="pane" data-p="hist">'+chart+
+        '<p class="meta">Peak per day, last 7 days. Weekly <b>'+a.wk+'%</b>, resets in '+a.wkr+(a.extra?' · '+a.extra:'')+'</p>'+
+        (a.note?'<p class="note">'+a.note+'</p>':'')+
+      '</section>'+
+      '<section class="pane" data-p="plan" hidden>'+
+        '<div class="plan">'+planRows+'</div>'+
+        '<div class="axis"><span></span><span class="ax"><span>11 PM</span><span>5 AM</span><span>11 AM</span><span>5 PM</span></span></div>'+
+        '<div class="legend"><span><i class="u"></i>in use</span><span><i class="l"></i>locked</span><span><i class="f"></i>fresh</span></div>'+
+        '<p class="meta"><b>Best window:</b> start a long ChatGPT task at 1:17 AM.</p>'+
+      '</section>'+
+      '<section class="pane" data-p="streak" hidden>'+
+        '<div class="sq">'+sqs+'</div>'+
+        '<p class="meta"><b>'+under+' of the last 12 weeks</b> stayed under 85% on the weekly limit.</p>'+
+      '</section>';
+  }
+
+  var p1body = document.getElementById('p1body');
+  var p2body = document.getElementById('p2body');
+  p1body.innerHTML = renderList();
+  p2body.innerHTML = renderDetail(ACCTS[0]);
+
+  p1body.addEventListener('click', function(e){
+    var open = e.target.closest('[data-open]');
+    if (open){
+      var a = ACCTS.filter(function(x){return x.id===open.getAttribute('data-open');})[0];
+      p1body.innerHTML = renderDetail(a);
+      p1body.scrollTop = 0;
+      return;
+    }
+    if (e.target.closest('[data-back]')){ p1body.innerHTML = renderList(); return; }
+  });
+  p1body.addEventListener('keydown', function(e){
+    if (e.key==='Enter' && e.target.matches('[data-open]')) e.target.click();
+  });
+
+  // tabs inside detail (works in both detail views)
+  document.addEventListener('click', function(e){
+    var tab = e.target.closest('[data-pane]');
+    if (tab && tab.closest('.seg')){
+      var body = tab.closest('.pbody');
+      body.querySelectorAll('.seg button').forEach(function(b){ b.setAttribute('aria-selected', b===tab ? 'true':'false'); });
+      body.querySelectorAll('.pane').forEach(function(s){ s.hidden = s.getAttribute('data-p') !== tab.getAttribute('data-pane'); });
+    }
+  });
+
+  // ---- menu bar styles (strip + dropdown previews) ----
+  function mbHTML(style){
+    var tk = '<b style="position:absolute;top:-2px;bottom:-2px;width:1px;background:var(--menu-fg);left:67%"></b>';
+    switch(style){
+      case 'rings':
+        return ring(72,'or')+ring(88,'rd')+ring(18,'')+'<span>88% · 1h 40m</span>';
+      case 'spark':
+        return spark(ATTN.hist, 34, 14, 'var(--menu-fg)')+'<span>88% · 1h 40m</span>';
+      case 'delta':
+        return '<span class="rd">▲ 8% ahead</span><span>· 1h 40m</span>';
+      case 'ticker':
+        return '<span>Cl 72 · GPT <b class="rd" style="font-weight:600">88</b> · Gem 18</span>';
+      default:
+        return '<span class="bar" style="position:relative;width:38px;height:4px;display:inline-block;background:var(--track);border-radius:2px;overflow:visible">'+tk+'<i class="rd" style="display:block;height:100%;width:88%;border-radius:2px"></i></span><span>88% · 1h 40m</span>';
+    }
+  }
+  var mb = document.getElementById('mb');
+  var ddBtn = document.getElementById('ddBtn');
+  var ddList = document.getElementById('ddList');
+  var ddPrev = document.getElementById('ddPrev');
+  var ddName = document.getElementById('ddName');
+  var NAMES = {rings:'Rings', pace:'Pace bar', spark:'Sparkline', delta:'Pace delta', ticker:'Ticker'};
+  function setStyle(s){
+    mb.innerHTML = mbHTML(s);
+    ddPrev.innerHTML = mbHTML(s);
+    ddName.textContent = NAMES[s];
+    ddList.querySelectorAll('li').forEach(function(li){
+      li.setAttribute('aria-selected', li.getAttribute('data-style')===s ? 'true':'false');
+    });
+  }
+  ddList.querySelectorAll('.ddprev').forEach(function(el){
+    el.innerHTML = mbHTML(el.getAttribute('data-prev'));
+  });
+  setStyle('pace');
+
+  ddBtn.addEventListener('click', function(e){
+    e.stopPropagation();
+    var open = ddList.hidden;
+    ddList.hidden = !open;
+    ddBtn.setAttribute('aria-expanded', String(open));
+  });
+  ddList.addEventListener('click', function(e){
+    var li = e.target.closest('li[data-style]');
+    if (!li) return;
+    setStyle(li.getAttribute('data-style'));
+    ddList.hidden = true;
+    ddBtn.setAttribute('aria-expanded','false');
+  });
+  document.addEventListener('click', function(){ ddList.hidden = true; ddBtn.setAttribute('aria-expanded','false'); });
+
+  // switches
+  document.addEventListener('click', function(e){
+    var sw = e.target.closest('[role="switch"]');
+    if (sw) sw.setAttribute('aria-checked', sw.getAttribute('aria-checked')==='true' ? 'false':'true');
+  });
+})();
+</script>
+</body>
+</html>

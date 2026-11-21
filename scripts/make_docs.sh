@@ -1,14 +1,19 @@
 #!/bin/zsh
-# Rebuilds the docs for the current version: renders Pacer's own views with sample data into docs/images, then
-# makes docs/Pacer-<version>-Feature-Guide.pdf from docs/FEATURES-<version>.md and docs/Pacer-<version>-README.pdf
-# from README.md. Update the Markdown first; this only redraws the pictures and PDFs.
+# Rebuilds the two documents for the current version and build: renders Pacer's own views with sample data into
+# docs/images, then makes
+#   <PDF folder>/Pacer-Update-<version>-build-<build>.pdf  from docs/UPDATE-<version>-build-<build>.md  (what changed since the last update guide)
+#   <PDF folder>/Pacer-User-Manual-<version>.pdf           from docs/USER-MANUAL.md                    (what the app does and how to use it)
+# The PDF folder is Pacer/Docmuments /Manuals and update guids (two levels up; the odd spelling and trailing
+# spaces are the real folder names). Update the Markdown first; this only redraws the pictures and PDFs.
 # Needs Python 3 (a venv with the "markdown" package is set up in build/docs on first run).
 set -e
 cd "$(dirname "$0")/.."
 VERSION=$(grep -o 'MARKETING_VERSION = [^;]*' Pacer.xcodeproj/project.pbxproj | head -1 | sed 's/.* = //')
 BUILD=$(grep -o 'CURRENT_PROJECT_VERSION = [^;]*' Pacer.xcodeproj/project.pbxproj | head -1 | sed 's/.* = //')
-GUIDE=docs/FEATURES-$VERSION.md
-[ -f "$GUIDE" ] || { echo "No $GUIDE. Write the guide for $VERSION first (start from the previous version's)."; exit 1; }
+UPDATE=docs/UPDATE-$VERSION-build-$BUILD.md
+MANUAL=docs/USER-MANUAL.md
+[ -f "$UPDATE" ] || { echo "No $UPDATE. Write the update guide for $VERSION (build $BUILD) first."; exit 1; }
+[ -f "$MANUAL" ] || { echo "No $MANUAL."; exit 1; }
 WORK=build/docs
 APP=$WORK/Shots.app/Contents
 
@@ -17,6 +22,16 @@ rm -rf "$WORK/src" "$WORK/Shots.app"
 mkdir -p "$WORK/src" "$APP/MacOS" "$APP/Resources" docs/images
 cp Pacer/*.swift Shared/*.swift PacerWidget/PacerWidget.swift "$WORK/src/"
 rm "$WORK/src/App.swift"
+# The renderer is built without Sparkle, so swap the real updater for a stub with the same shape.
+cat > "$WORK/src/Updater.swift" <<'SWIFT'
+import SwiftUI
+final class Updater: ObservableObject {
+    static let shared = Updater()
+    @Published private(set) var canCheck = false
+    func checkForUpdates() {}
+    var automaticallyChecks: Bool { get { true } set {} }
+}
+SWIFT
 cp scripts/docs/Shots.swift "$WORK/src/main.swift"
 python3 scripts/docs/patch_sources.py "$WORK/src"
 xcrun actool Pacer/Assets.xcassets --compile "$APP/Resources" --platform macosx --minimum-deployment-target 14.0 \
@@ -35,8 +50,12 @@ codesign -s - --force "$WORK/Shots.app" 2>/dev/null
 # 3. Make the PDFs.
 [ -x "$WORK/venv/bin/python" ] || { python3 -m venv "$WORK/venv" && "$WORK/venv/bin/pip" install -q markdown; }
 xcrun swiftc -O scripts/docs/html2pdf.swift -o "$WORK/html2pdf"
-"$WORK/venv/bin/python" scripts/docs/build_pdf.py "$GUIDE" "$WORK/guide.html"
-"$WORK/html2pdf" "$PWD/$WORK/guide.html" "$PWD/docs/Pacer-$VERSION-Feature-Guide.pdf"
-"$WORK/venv/bin/python" scripts/docs/build_pdf.py README.md "$WORK/readme.html"
-"$WORK/html2pdf" "$PWD/$WORK/readme.html" "$PWD/docs/Pacer-$VERSION-README.pdf"
-echo "Made docs/Pacer-$VERSION-Feature-Guide.pdf and docs/Pacer-$VERSION-README.pdf ($VERSION, build $BUILD)"
+PDF_DIR="../../Docmuments /Manuals and update guids "
+mkdir -p "$PDF_DIR"
+UPDATE_PDF="$PDF_DIR/Pacer-Update-$VERSION-build-$BUILD.pdf"
+MANUAL_PDF="$PDF_DIR/Pacer-User-Manual-$VERSION.pdf"
+"$WORK/venv/bin/python" scripts/docs/build_pdf.py "$UPDATE" "$WORK/update.html"
+"$WORK/html2pdf" "$PWD/$WORK/update.html" "$(cd "$PDF_DIR" && pwd)/${UPDATE_PDF:t}"
+"$WORK/venv/bin/python" scripts/docs/build_pdf.py "$MANUAL" "$WORK/manual.html"
+"$WORK/html2pdf" "$PWD/$WORK/manual.html" "$(cd "$PDF_DIR" && pwd)/${MANUAL_PDF:t}"
+echo "Made $UPDATE_PDF and $MANUAL_PDF ($VERSION, build $BUILD)"

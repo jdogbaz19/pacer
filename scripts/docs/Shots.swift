@@ -5,10 +5,11 @@ import SwiftUI
 
 /// Which page/tab the next rendered panel opens on (patched into copies of the views).
 enum Shot {
-    static var page = PanelView.Page.overview
+    static var screen = PanelView.Screen.home
+    static var expansion = HomeView.Expansion.auto
     static var days = 7
     static var picked: Date? = nil
-    static var tab = SettingsTab.menuBar
+    static var section = DetailsView.DetailSection.history
 }
 
 let outDir = URL(fileURLWithPath: CommandLine.arguments[1])
@@ -19,6 +20,7 @@ func row(_ title: String, _ percent: Double, resetIn: TimeInterval, window: Doub
     LimitRow(title: title, percent: percent, resetsAt: now.addingTimeInterval(resetIn), windowSeconds: window)
 }
 let h: TimeInterval = 3600, d: TimeInterval = 86_400
+func iso(_ date: Date) -> String { ISO8601DateFormatter().string(from: date) }
 
 /// The dark menu bar panel the app shows its content in.
 struct PanelChrome<Content: View>: View {
@@ -47,13 +49,22 @@ final class Harness {
         store.showsCountdown = true
         store.showsSessionPercent = true
         store.pulseNearLimit = true
-        store.menuBarWindow = .short
+        store.menuBarStyle = .rings
+        store.menuBarRingKeys = []
+        store.menuBarRingColors = [:]
 
         // Claude: 5-hour session 2h 51m in, running hot; weekly on pace.
         var c = AccountState()
-        c.usage = UsageSnapshot(short: row("5-hour session", 72, resetIn: 2 * h + 9 * 60, window: 5 * h),
-                                long: row("Weekly (all models)", 38, resetIn: 3 * d + 6 * h, window: 7 * d),
-                                extras: [row("Weekly Sonnet", 21, resetIn: 3 * d + 6 * h, window: 7 * d)])
+        // Built from a sample usage feed, so the Fable limit and the ring choice show as they do in the app.
+        let claudeFeed = """
+        {"five_hour": {"utilization": 72, "resets_at": "\(iso(now.addingTimeInterval(2 * h + 9 * 60)))"},
+         "seven_day": {"utilization": 38, "resets_at": "\(iso(now.addingTimeInterval(3 * d + 6 * h)))"},
+         "seven_day_sonnet": {"utilization": 21, "resets_at": "\(iso(now.addingTimeInterval(3 * d + 6 * h)))"},
+         "limits": [{"group": "weekly", "kind": "weekly_scoped", "percent": 54,
+                     "resets_at": "\(iso(now.addingTimeInterval(3 * d + 6 * h)))",
+                     "scope": {"model": {"display_name": "Fable", "id": null}, "surface": null}}]}
+        """
+        c.usage = try? UsageSnapshot.parse(.claude, body: claudeFeed)
         c.lastUpdated = now
         var g = AccountState()
         g.usage = UsageSnapshot(short: row("5-hour session", 88, resetIn: 1 * h + 40 * 60, window: 5 * h),
@@ -64,7 +75,9 @@ final class Harness {
                                 long: row("Weekly limit", 31, resetIn: 4 * d + 2 * h, window: 7 * d))
         gem.groups = [LimitGroup(name: "Gemini Models", rows: [gem.short!, gem.long!]),
                       LimitGroup(name: "Claude and GPT models", rows: [row("5-hour limit", 6, resetIn: 3 * h + 20 * 60, window: 5 * h),
-                                                                       row("Weekly limit", 12, resetIn: 4 * d + 2 * h, window: 7 * d)])]
+                                                                       row("Weekly limit", 12, resetIn: 4 * d + 2 * h, window: 7 * d)]),
+                      LimitGroup(name: "Gemini 4 Argon", rows: [row("5-hour limit", 44, resetIn: 2 * h + 5 * 60, window: 5 * h),
+                                                                row("Weekly limit", 27, resetIn: 4 * d + 2 * h, window: 7 * d)])]
         gem.group = "Gemini Models"
         m.usage = gem
         m.lastUpdated = now
@@ -80,7 +93,19 @@ final class Harness {
             let t = day.addingTimeInterval(15 * h).timeIntervalSince1970
             samples.append(HistorySample(t: t, account: claude.id, short: peak, long: nil))
         }
+        // The last 12 hours, climbing, for the Sparkline style.
+        let climb: [Double] = [4, 7, 9, 14, 18, 25, 31, 38, 46, 55, 63, 70]
+        for (i, percent) in climb.enumerated() {
+            samples.append(HistorySample(t: now.timeIntervalSince1970 - Double(climb.count - i) * h * 0.95, account: claude.id, short: percent, long: nil))
+        }
         store.historySamples = samples
+
+        // The last 10 finished weeks for the Claude account: a limit hit, then 5 weeks without one.
+        let thisWeek = Streaks.weekStart(for: now)
+        let weeklyPeaks: [Double] = [62, 71, 88, 55, 100, 68, 47, 91, 73, 60]
+        StreakStore.shared.file.weeks[claude.id.uuidString] = weeklyPeaks.enumerated().map { i, peak in
+            WeekPeak(weekStart: Streaks.addWeeks(i - weeklyPeaks.count, to: thisWeek).timeIntervalSince1970, longPeak: peak, shortPeak: 80)
+        } + [WeekPeak(weekStart: thisWeek.timeIntervalSince1970, longPeak: 38, shortPeak: 72)]
         return store
     }
 
@@ -106,42 +131,99 @@ final class Harness {
         }
     }
 
-    func panel(_ name: String, selected: Int = 0, page: PanelView.Page = .overview, tab: SettingsTab = .menuBar,
-               days: Int = 7, picked: Date? = nil) {
-        Shot.page = page; Shot.tab = tab; Shot.days = days; Shot.picked = picked
-        capture(name, PanelChrome { PanelView(store: makeStore(selected: selected)) })
+    /// `open` is the row to open on the main screen (an account index), or nil for the default (the one needing attention).
+    func panel(_ name: String, selected: Int = 0, screen: PanelView.Screen = .home, open: Int? = nil, closed: Bool = false,
+               days: Int = 7, picked: Date? = nil, section: DetailsView.DetailSection = .history,
+               configure: (UsageStore) -> Void = { _ in }) {
+        Shot.screen = screen; Shot.days = days; Shot.picked = picked; Shot.section = section
+        let store = makeStore(selected: selected)
+        configure(store)
+        Shot.expansion = closed ? .none : open.map { .account(store.accounts[$0].id) } ?? .auto
+        capture(name, PanelChrome { PanelView(store: store) })
+    }
+
+    /// A strip of dark menu bar with `item` highlighted between the usual neighbours.
+    func menuBarStrip<V: View>(_ item: V) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "wifi"); Image(systemName: "battery.75percent")
+            item
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.18)))
+            Text(now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()))
+        }
+        .font(.system(size: 13)).foregroundStyle(.white)
+        .padding(.horizontal, 14).padding(.vertical, 5)
+        .background(Color(white: 0.12))
+    }
+
+    /// Shows the first few ring pairs in the menu bar, each with its color bar.
+    func pickRings(_ store: UsageStore) {
+        for slot in store.ringSlots.prefix(3) { store.setRing(slot, shown: true) }
     }
 
     func run() {
         // Menu bar item: the rings plus the optional text, on a dark menu bar strip.
         let store = makeStore(selected: 0)
-        capture("menubar", HStack(spacing: 14) {
-            Image(systemName: "wifi"); Image(systemName: "battery.75percent")
-            HStack(spacing: 4) {
-                Image(nsImage: store.ringImage)
-                Text([store.sessionPercent, store.resetCountdown].compactMap { $0 }.joined(separator: " · "))
+        capture("menubar", menuBarStrip(MenuBarStyleLabel(store: store, style: .rings)))
+
+        let multi = makeStore(selected: 0)
+        pickRings(multi)
+        multi.showsCountdown = false
+        multi.showsSessionPercent = false
+        capture("menubar-multi", menuBarStrip(MenuBarStyleLabel(store: multi, style: .rings)))
+
+        // Every style, with the same accounts.
+        let styled = makeStore(selected: 0)
+        styled.showsCountdown = false
+        styled.showsSessionPercent = false
+        capture("menubar-styles", Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 9) {
+            ForEach(MenuBarStyle.allCases) { style in
+                GridRow {
+                    Text(style.label).foregroundStyle(.white.opacity(0.75))
+                    MenuBarStyleLabel(store: styled, style: style, preview: true)
+                }
             }
-            .padding(.horizontal, 7).padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.18)))
-            Text(now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()))
         }
         .font(.system(size: 13)).foregroundStyle(.white)
-        .padding(.horizontal, 14).padding(.vertical, 5)
+        .padding(.horizontal, 14).padding(.vertical, 10)
         .background(Color(white: 0.12)))
 
         let empty = UsageStore()
         empty.accounts = []
         capture("welcome", PanelChrome { PanelView(store: empty) })
 
-        panel("overview-claude")
-        panel("overview-gemini", selected: 2)
+        panel("home")
+        panel("home-claude", open: 0)
+        panel("home-gemini", selected: 2, open: 2)
+        panel("home-closed", closed: true)
+        // Other states of the main screen: nothing at risk, one account locked out, one signed out.
+        panel("home-quiet") { store in
+            func usage(_ s: Double, _ l: Double) -> UsageSnapshot {
+                UsageSnapshot(short: row("5-hour session", s, resetIn: 2 * h + 9 * 60, window: 5 * h), long: row("Weekly", l, resetIn: 3 * d + 6 * h, window: 7 * d))
+            }
+            for (i, pair) in [(22.0, 18.0), (30.0, 24.0), (12.0, 40.0)].enumerated() {
+                store.states[store.accounts[i].id]?.usage = usage(pair.0, pair.1)
+            }
+        }
+        panel("home-locked") { store in
+            store.states[store.accounts[1].id]?.usage = UsageSnapshot(short: row("5-hour session", 100, resetIn: 1 * h + 40 * 60, window: 5 * h),
+                                                                      long: row("Weekly", 64, resetIn: 2 * d + 4 * h, window: 7 * d))
+        }
+        panel("home-signedout") { store in
+            store.states[store.accounts[1].id] = AccountState(usage: nil, lastUpdated: nil, errorMessage: "Signed out", signedOut: true)
+        }
         let picked = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now))
-        panel("history-7d", page: .history, picked: picked)
-        panel("history-30d", page: .history, days: 30)
-        panel("settings-rings", page: .settings, tab: .rings)
-        panel("settings-alerts", page: .settings, tab: .alerts)
-        panel("settings-menubar", page: .settings, tab: .menuBar)
-        panel("settings-accounts", page: .settings, tab: .accounts)
+        panel("details-history-7d", screen: .details, picked: picked)
+        panel("details-history-30d", screen: .details, days: 30)
+        panel("details-plan", screen: .details, section: .plan)
+        panel("details-streaks", screen: .details, section: .streaks)
+        panel("settings", screen: .settings(nil))
+        panel("settings-menubar", screen: .settings(.menuBar))
+        panel("settings-rings", screen: .settings(.rings), configure: pickRings)
+        panel("settings-alerts", screen: .settings(.alerts))
+        panel("settings-colors", screen: .settings(.colors))
+        panel("settings-account", screen: .settings(nil)) { store in Shot.screen = .settings(.account(store.accounts[0].id)) }
+        panel("settings-about", screen: .settings(.about))
 
         // Widget: same views as the widget extension, on a widget-sized tile.
         let accounts: [WidgetAccount] = store.accounts.map { a in

@@ -14,13 +14,27 @@ patches = {
          "        ticker = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in\n"
          "            Task { @MainActor in self?.tick() }\n"
          "        }\n"
+         "        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in\n"
+         "            MainActor.assumeIsolated { self?.flushHistory(force: true); HistoryStore.flush() }\n"
+         "        }\n"
          "        tick()\n", ""),
     ],
     "PanelView.swift": [
-        ("@State private var page = Page.overview", "@State private var page = Shot.page"),
+        ("@State private var screen = Screen.home", "@State private var screen = Shot.screen"),
+    ],
+    "HomeView.swift": [
+        ("@State private var expansion = Expansion.auto", "@State private var expansion = Shot.expansion"),
+    ],
+    "DetailsView.swift": [
+        ("@State private var section = DetailSection.history", "@State private var section = Shot.section"),
         ("@State private var days = 7", "@State private var days = Shot.days"),
         ("@State private var picked: Date?", "@State private var picked: Date? = Shot.picked"),
-        ("@State private var tab = SettingsTab.menuBar", "@State private var tab = Shot.tab"),
+    ],
+    # Sample streaks, kept in a temporary file instead of the real one.
+    "Streaks.swift": [
+        ("@Published private(set) var file", "@Published var file"),
+        ("static let shared = StreakStore()",
+         'static let shared = StreakStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("pacer-docs-streaks.json"), history: [])'),
     ],
     "PacerWidget.swift": [("@main\n", "")],
 }

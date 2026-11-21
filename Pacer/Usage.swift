@@ -4,6 +4,8 @@ struct UsageWindow: Decodable {
     let utilization: Double?
     let resetsAt: Date?
 
+    init(utilization: Double?, resetsAt: Date?) { self.utilization = utilization; self.resetsAt = resetsAt }
+
     enum CodingKeys: String, CodingKey { case utilization, resetsAt = "resets_at" }
 }
 
@@ -20,21 +22,26 @@ struct UsageResponse: Decodable {
 
     static func decode(_ data: Data) throws -> UsageResponse {
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .custom { d in
-            let s = try d.singleValueContainer().decode(String.self)
-            let f = ISO8601DateFormatter()
-            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = f.date(from: s) { return date }
-            f.formatOptions = [.withInternetDateTime]
-            if let date = f.date(from: s) { return date }
-            throw DecodingError.dataCorrupted(.init(codingPath: d.codingPath, debugDescription: s))
-        }
+        decoder.dateDecodingStrategy = .flexibleISO8601
         return try decoder.decode(UsageResponse.self, from: data)
     }
 }
 
+extension JSONDecoder.DateDecodingStrategy {
+    /// ISO 8601 times, with or without fractional seconds.
+    static let flexibleISO8601: Self = .custom { d in
+        let s = try d.singleValueContainer().decode(String.self)
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = f.date(from: s) { return date }
+        f.formatOptions = [.withInternetDateTime]
+        if let date = f.date(from: s) { return date }
+        throw DecodingError.dataCorrupted(.init(codingPath: d.codingPath, debugDescription: s))
+    }
+}
+
 enum UsageError: Error {
-    case signedOut, challenge, rateLimited, http(Int), network, unexpected
+    case signedOut, challenge, rateLimited, http(Int), network, unexpected, appNotRunning, appRefused
 
     /// What to show for this error on an account of `provider`.
     func message(for provider: Provider) -> String {
@@ -45,18 +52,18 @@ enum UsageError: Error {
         case .http(let code): "Server error (\(code))"
         case .network: "Can't reach \(provider.spec.host)"
         case .unexpected: "Unexpected response from \(provider.spec.host)"
+        case .appNotRunning: "Can't reach the \(provider.rawValue) app"
+        case .appRefused: "The \(provider.rawValue) app didn't share its usage. Try quitting and reopening it"
         }
     }
 }
 
 enum Provider: String, CaseIterable, Identifiable, Codable {
     case claude = "Claude", chatgpt = "ChatGPT", gemini = "Gemini"
+    /// The chat limits on gemini.google.com/usage, a separate quota from the Gemini app's model groups (`.gemini`).
+    case geminiChat = "Gemini Chat"
     var id: String { rawValue }
     var isAvailable: Bool { true }
-    /// Services still in beta testing are marked "Beta" wherever you choose or view them.
-    var isBeta: Bool { self != .claude }
-    /// The service's name, with "(Beta)" after it while it is in beta testing.
-    var menuName: String { isBeta ? "\(rawValue) (Beta)" : rawValue }
 }
 
 /// One limit shown in the menu: a percentage used and when it resets.
@@ -66,12 +73,28 @@ struct LimitRow {
     let resetsAt: Date?
     /// Length of the window this limit covers, when the provider says (used for pace).
     var windowSeconds: Double? = nil
+    /// Claude only: the usage feed's name for this limit ("five_hour", "seven_day", "seven_day_fable", ...), which the
+    /// ring choice saves.
+    var key: String? = nil
+    /// How a sentence names this limit when its length alone doesn't ("weekly Fable limit").
+    var phrase: String? = nil
+}
+
+/// Which of an account's limits the two rings show, as `LimitRow.key`s. Nil keeps the default (5-hour outside, weekly
+/// inside).
+struct RingChoice: Codable, Equatable {
+    var outer: String?
+    var inner: String?
 }
 
 /// A named set of limits, e.g. Gemini's "Claude and GPT models" with its 5-hour and weekly limits.
 struct LimitGroup {
     let name: String
     let rows: [LimitRow]
+
+    /// The 5-hour limit (outer ring) and the weekly limit (inner ring).
+    var short: LimitRow? { rows.first { $0.windowSeconds != 7 * 86_400 } }
+    var long: LimitRow? { rows.first { $0.windowSeconds == 7 * 86_400 } }
 }
 
 /// Provider-neutral usage. `short` drives the outer ring, `long` the inner ring.
@@ -82,6 +105,15 @@ struct UsageSnapshot {
     /// Gemini only: the model groups and their limits, and which group `short`/`long` come from.
     var groups: [LimitGroup] = []
     var group: String?
+    /// Claude only: every limit the rings can show, in menu order.
+    var choices: [LimitRow] = []
+    /// The 5-hour and weekly (all models) limits, kept for history and streaks whatever the rings show. Nil when
+    /// they're the same as `short` and `long`.
+    var standard: (short: LimitRow?, long: LimitRow?)?
+
+    /// The limits history and streaks record: the 5-hour and weekly ones, even when the rings show something else.
+    var historyShort: LimitRow? { standard.map { $0.short } ?? short }
+    var historyLong: LimitRow? { standard.map { $0.long } ?? long }
 
     /// The window whose reset time is shown as the countdown.
     var primary: LimitRow? { short ?? long }
@@ -91,24 +123,119 @@ struct UsageSnapshot {
         self.short = short; self.long = long; self.extras = extras
     }
 
-    static func parse(_ provider: Provider, body: String, group: String? = nil) throws -> UsageSnapshot {
+    static func parse(_ provider: Provider, body: String, group: String? = nil, rings: RingChoice? = nil) throws -> UsageSnapshot {
         switch provider {
-        case .claude: return try claude(Data(body.utf8))
+        case .claude: return try claude(Data(body.utf8), rings: rings)
         case .chatgpt: return try chatgpt(Data(body.utf8))
-        case .gemini: return try gemini(Data(body.utf8), group: group)
+        case .gemini:
+            // From the Gemini Mac app when it's on this Mac (see GeminiAppQuota), otherwise from the website.
+            let data = Data(body.utf8)
+            return try geminiApp(data, group: group) ?? gemini(data, group: group)
+        case .geminiChat: return try gemini(Data(body.utf8), group: group)
         }
     }
 
-    private static func claude(_ data: Data) throws -> UsageSnapshot {
-        let usage = try UsageResponse.decode(data)
-        func row(_ title: String, _ window: UsageWindow?, seconds: Double) -> LimitRow? {
-            window?.utilization.map { LimitRow(title: title, percent: $0, resetsAt: window?.resetsAt, windowSeconds: seconds) }
+    /// One entry of Claude's usage feed, or nil for an entry that isn't a limit (a number, or another shape).
+    private struct LossyWindow: Decodable {
+        let window: UsageWindow?
+        init(from decoder: Decoder) throws { window = try? UsageWindow(from: decoder) }
+    }
+
+    static let claudeShortKey = "five_hour", claudeLongKey = "seven_day"
+
+    /// One entry of the feed's "limits" list: the session limit, the weekly limit, or a weekly limit for one model
+    /// (`scope.model.display_name`, e.g. "Fable").
+    private struct ClaudeLimit: Decodable {
+        struct Scope: Decodable {
+            struct Model: Decodable {
+                let displayName: String?
+                enum CodingKeys: String, CodingKey { case displayName = "display_name" }
+            }
+            let model: Model?
         }
-        return UsageSnapshot(
-            short: row("5-hour session", usage.fiveHour, seconds: 5 * 3600),
-            long: row("Weekly (all models)", usage.sevenDay, seconds: 7 * 86_400),
-            extras: [row("Weekly Opus", usage.sevenDayOpus, seconds: 7 * 86_400),
-                     row("Weekly Sonnet", usage.sevenDaySonnet, seconds: 7 * 86_400)].compactMap { $0 })
+        let group: String?
+        let percent: Double?
+        let resetsAt: Date?
+        let scope: Scope?
+        enum CodingKeys: String, CodingKey { case group, percent, scope, resetsAt = "resets_at" }
+
+        /// The same name the older per-limit fields use: "five_hour", "seven_day", or "seven_day_fable" for a model.
+        var key: String? {
+            let base: String
+            switch group {
+            case "session": base = UsageSnapshot.claudeShortKey
+            case "weekly": base = UsageSnapshot.claudeLongKey
+            default: return nil
+            }
+            guard let scope else { return base }
+            guard let name = scope.model?.displayName, !name.isEmpty else { return nil }   // a scope Pacer can't name
+            let slug = name.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "_")
+            return slug.isEmpty ? nil : "\(base)_\(slug)"
+        }
+    }
+    private struct LossyLimit: Decodable {
+        let limit: ClaudeLimit?
+        init(from decoder: Decoder) throws { limit = try? ClaudeLimit(from: decoder) }
+    }
+    private struct ClaudeLimits: Decodable { let limits: [LossyLimit]? }
+
+    /// Reads every limit in Claude's usage feed: the 5-hour and weekly limits, plus any per-model weekly limit it
+    /// reports (Fable, Opus, Sonnet, ...). `rings` picks which two the rings show; the rest are listed as extras.
+    static func claude(_ data: Data, rings: RingChoice? = nil) throws -> UsageSnapshot {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .flexibleISO8601
+        let entries = try decoder.decode([String: LossyWindow?].self, from: data)
+        var rows = entries.compactMap { key, value in value?.window.flatMap { claudeRow(key: key, window: $0) } }
+        // Newer feeds list every limit under "limits", which is the only place a per-model limit such as Fable appears.
+        for limit in (try? decoder.decode(ClaudeLimits.self, from: data))?.limits?.compactMap(\.limit) ?? [] {
+            guard let key = limit.key, !rows.contains(where: { $0.key == key }),
+                  let row = claudeRow(key: key, window: UsageWindow(utilization: limit.percent, resetsAt: limit.resetsAt))
+            else { continue }
+            rows.append(row)
+        }
+        rows.sort { claudeOrder($0.key ?? "") < claudeOrder($1.key ?? "") }
+        func find(_ key: String?) -> LimitRow? { key.flatMap { k in rows.first { $0.key == k } } }
+
+        let short = find(rings?.outer) ?? find(claudeShortKey) ?? rows.first
+        var long = find(rings?.inner) ?? find(claudeLongKey)
+        if long?.key == short?.key {
+            // Both rings asked for the same limit (or it's all there is): give the inner ring a different one.
+            long = [find(claudeLongKey), find(claudeShortKey)].compactMap { $0 }.first { $0.key != short?.key }
+                ?? rows.first { $0.key != short?.key }
+        }
+        let shown = Set([short?.key, long?.key].compactMap { $0 })
+        var snapshot = UsageSnapshot(short: short, long: long, extras: rows.filter { !shown.contains($0.key ?? "") })
+        snapshot.choices = rows
+        let standard = (short: find(claudeShortKey), long: find(claudeLongKey))
+        if standard.short?.key != short?.key || standard.long?.key != long?.key { snapshot.standard = standard }
+        return snapshot
+    }
+
+    private static func claudeRow(key: String, window: UsageWindow) -> LimitRow? {
+        guard let percent = window.utilization else { return nil }
+        switch key {
+        case claudeShortKey:
+            return LimitRow(title: "5-hour session", percent: percent, resetsAt: window.resetsAt, windowSeconds: 5 * 3600, key: key)
+        case claudeLongKey:
+            return LimitRow(title: "Weekly (all models)", percent: percent, resetsAt: window.resetsAt, windowSeconds: 7 * 86_400, key: key)
+        default:
+            // Per-model limits: "seven_day_fable" (from the "limits" list) is "Weekly Fable". Apps connected to Claude aren't a model limit.
+            let weekly = key.hasPrefix(claudeLongKey + "_"), fiveHour = key.hasPrefix(claudeShortKey + "_")
+            guard weekly || fiveHour, key != "seven_day_oauth_apps" else { return nil }
+            let model = weekly ? String(key.dropFirst(claudeLongKey.count + 1))
+                : fiveHour ? String(key.dropFirst(claudeShortKey.count + 1)) : key
+            let name = model.split(separator: "_").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+            return LimitRow(title: weekly ? "Weekly \(name)" : fiveHour ? "5-hour \(name)" : name, percent: percent,
+                            resetsAt: window.resetsAt, windowSeconds: weekly ? 7 * 86_400 : fiveHour ? 5 * 3600 : nil,
+                            key: key, phrase: weekly ? "weekly \(name) limit" : fiveHour ? "5-hour \(name) limit" : "\(name) limit")
+        }
+    }
+
+    /// Menu order: 5-hour, weekly, then Fable, Opus, Sonnet and anything else by name.
+    private static func claudeOrder(_ key: String) -> String {
+        let known = [claudeShortKey, claudeLongKey, "seven_day_fable", "seven_day_opus", "seven_day_sonnet"]
+        if let index = known.firstIndex(of: key) { return "\(index)" }
+        return "9" + key
     }
 
     private struct ChatGPTWindow: Decodable {
@@ -161,12 +288,13 @@ struct UsageSnapshot {
 }
 
 extension UsageSnapshot {
-    private struct GeminiLimit: Decodable { let label: String; let percent: Double; let reset: String? }
+    /// `resetEpoch` (seconds) is the exact reset time from Google's usage call when it agreed with the page; otherwise `reset` is the page's text.
+    private struct GeminiLimit: Decodable { let label: String; let percent: Double; let reset: String?; let resetEpoch: Double? }
     private struct GeminiGroup: Decodable { let name: String; let limits: [GeminiLimit] }
     private struct GeminiPage: Decodable { let groups: [GeminiGroup] }
 
-    /// Reads the text of gemini.google.com/usage. The page splits limits into model groups (e.g. "Gemini Models"),
-    /// each with a 5-hour and a weekly limit; `group` picks which one drives the rings (the first when nil or unknown).
+    /// Reads the text of gemini.google.com/usage: the chat limits ("Current usage" over 5 hours, and weekly). When the
+    /// page lists several groups of limits, `group` picks which one drives the rings (the first when nil or unknown).
     static func gemini(_ data: Data, group: String? = nil, now: Date = .now) throws -> UsageSnapshot {
         guard let page = try? JSONDecoder().decode(GeminiPage.self, from: data), let first = page.groups.first
         else { throw UsageError.unexpected }
@@ -177,7 +305,8 @@ extension UsageSnapshot {
             // The page calls its 5-hour window "Current usage" ("Your usage over a 5-hour window").
             let fiveHour = limit.label.lowercased().hasPrefix("5") || limit.label.lowercased() == "current usage"
             return LimitRow(title: weekly ? "Weekly limit" : fiveHour ? "5-hour limit" : limit.label, percent: limit.percent,
-                            resetsAt: limit.reset.flatMap { geminiResetDate($0, now: now) },
+                            resetsAt: limit.resetEpoch.map { Date(timeIntervalSince1970: $0) }
+                                ?? limit.reset.flatMap { geminiResetDate($0, now: now) },
                             windowSeconds: weekly ? 7 * 86_400 : fiveHour ? 5 * 3600 : nil)
         }
         let long = chosen.limits.first { $0.label.lowercased().contains("weekly") }
@@ -188,7 +317,7 @@ extension UsageSnapshot {
         return snapshot
     }
 
-    /// Parses "at 11:50 PM" (next occurrence) or "Nov 3 at 10:50 AM" (next occurrence, this or next year).
+    /// Parses "at 11:50 PM" (next occurrence) or "Nov 3 at 10:50 AM" (the closest of last, this or next year).
     static func geminiResetDate(_ text: String, now: Date = .now, calendar: Calendar = .current) -> Date? {
         var s = text.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
             .trimmingCharacters(in: .whitespaces)
@@ -199,7 +328,8 @@ extension UsageSnapshot {
                 let n = Double(match.1) ?? 0
                 seconds += n * (match.2 == "d" ? 86_400 : match.2 == "h" ? 3600 : 60)
             }
-            return seconds > 0 ? now.addingTimeInterval(seconds) : nil
+            // The page's wording shifts by a minute from check to check, so settle on a whole minute.
+            return seconds > 0 ? Date(timeIntervalSince1970: ((now.timeIntervalSince1970 + seconds) / 60).rounded() * 60) : nil
         }
         if s.lowercased().hasPrefix("at ") { s = String(s.dropFirst(3)) }
         let f = DateFormatter()
@@ -215,10 +345,14 @@ extension UsageSnapshot {
         f.dateFormat = "MMM d 'at' h:mm a"
         if let monthDay = f.date(from: s) {
             var c = calendar.dateComponents([.month, .day, .hour, .minute], from: monthDay)
-            c.year = calendar.component(.year, from: now)
-            guard let date = calendar.date(from: c) else { return nil }
-            if date < now.addingTimeInterval(-86_400) { c.year! += 1; return calendar.date(from: c) }
-            return date
+            // The page gives no year: take last year, this year or next year, whichever lands closest to now.
+            let year = calendar.component(.year, from: now)
+            let candidates = [year - 1, year, year + 1].compactMap { y -> Date? in
+                c.year = y
+                guard let date = calendar.date(from: c), calendar.component(.day, from: date) == c.day else { return nil }   // no Feb 29
+                return date
+            }
+            return candidates.min { abs($0.timeIntervalSince(now)) < abs($1.timeIntervalSince(now)) }
         }
         return nil
     }

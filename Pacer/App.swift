@@ -4,18 +4,18 @@ import SwiftUI
 struct PacerApp: App {
     @StateObject private var store = UsageStore()
 
+    init() {
+        CrashReporter.shared.start()
+        // Start Sparkle now, not when Settings is first opened, so its daily automatic check runs for everyone.
+        _ = Updater.shared
+    }
+
     var body: some Scene {
         MenuBarExtra {
             PanelView(store: store)
         } label: {
-            HStack(spacing: 4) {
-                Image(nsImage: store.ringImage)
-                let parts = [store.showsSessionPercent ? store.sessionPercent : nil,
-                             store.showsCountdown ? store.resetCountdown : nil].compactMap { $0 }
-                if !parts.isEmpty {
-                    Text(parts.joined(separator: " · "))
-                }
-            }
+            MenuBarStyleLabel(store: store, style: store.menuBarStyle)
+                .onAppear { FirstLaunch.openMenuIfNew(accountsEmpty: store.accounts.isEmpty) }
         }
         .menuBarExtraStyle(.window)
     }

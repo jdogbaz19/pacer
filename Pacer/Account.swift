@@ -9,6 +9,8 @@ struct Account: Codable, Identifiable, Equatable {
     var storeID: UUID?
     /// Gemini only: which model group drives the rings. Nil means the first one.
     var geminiGroup: String?
+    /// Claude only: which limits the outer and inner rings show. Nil means 5-hour outside, weekly inside.
+    var rings: RingChoice?
 
     /// What the account is called everywhere: its nickname (e.g. "Claude Work"), or the service name if none is set.
     var label: String {
@@ -32,7 +34,22 @@ enum AccountStorage {
         init(from decoder: Decoder) throws { account = try? Account(from: decoder) }
     }
 
-    static func save(_ accounts: [Account]) {
-        UserDefaults.standard.set(try? JSONEncoder().encode(accounts), forKey: accountsKey)
+    /// Saves the accounts. Entries this build can't decode (a service added by a newer build) are written back as they
+    /// were, so going back to an older build and forward again doesn't lose them. `keepUnknown: false` drops them too
+    /// (for "Delete my data").
+    static func save(_ accounts: [Account], keepUnknown: Bool = true) {
+        let defaults = UserDefaults.standard
+        var entries: [Any] = []
+        if let data = try? JSONEncoder().encode(accounts), let array = (try? JSONSerialization.jsonObject(with: data)) as? [Any] {
+            entries = array
+        }
+        if keepUnknown, let old = defaults.data(forKey: accountsKey),
+           let array = (try? JSONSerialization.jsonObject(with: old)) as? [Any] {
+            for item in array where item is [String: Any] {
+                guard let data = try? JSONSerialization.data(withJSONObject: item) else { continue }
+                if (try? JSONDecoder().decode(Account.self, from: data)) == nil { entries.append(item) }
+            }
+        }
+        defaults.set(try? JSONSerialization.data(withJSONObject: entries), forKey: accountsKey)
     }
 }

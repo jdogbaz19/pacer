@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pacer - A: One screen, no tabs</title>
+<style>
+:root {
+  --backdrop: #222225;
+  --mb: #151517;
+  --mbtext: #ececef;
+  --panel: #2c2c2f;
+  --row: #37373b;
+  --row-open: #3b3b40;
+  --edge: rgba(255,255,255,.10);
+  --line: rgba(255,255,255,.10);
+  --track: rgba(255,255,255,.14);
+  --btn: #48484e;
+  --text: #f2f2f4;
+  --text2: #c9c9d0;
+  --text3: #a4a4ad;
+  --green: #4fc46a;
+  --orange: #ff9f3d;
+  --red: #ff6b61;
+  --toggle: #e5e5ea;
+  --knob: #1c1c1e;
+  --shadow: 0 14px 40px rgba(0,0,0,.45);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --backdrop: #e3e3e8;
+    --mb: #d6d6dc;
+    --mbtext: #111113;
+    --panel: #fbfbfd;
+    --row: #f0f0f4;
+    --row-open: #e9e9ef;
+    --edge: rgba(0,0,0,.10);
+    --line: rgba(0,0,0,.09);
+    --track: rgba(0,0,0,.09);
+    --btn: #e2e2e8;
+    --text: #1c1c1e;
+    --text2: #46464d;
+    --text3: #64646c;
+    --green: #1f8a3b;
+    --orange: #b25a00;
+    --red: #bf2a20;
+    --toggle: #34c759;
+    --knob: #ffffff;
+    --shadow: 0 12px 34px rgba(0,0,0,.18);
+  }
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--backdrop);
+  color: var(--text);
+  font: 13px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  padding: 28px 24px 48px;
+  min-height: 100vh;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+/* ---------- menu bar strip (24pt) ---------- */
+.menubar {
+  width: 100%; max-width: 1040px; height: 24px; margin: 0 auto 26px;
+  background: var(--mb); color: var(--mbtext); border-radius: 5px;
+  display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 0 12px;
+  font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.menubar .item { display: flex; align-items: center; gap: 5px; padding: 2px 6px; border-radius: 4px; }
+.menubar .item.hl { background: rgba(127,127,135,.28); }
+.menubar .clock { color: var(--mbtext); opacity: .9; }
+.menubar .note { margin-right: auto; font-size: 12px; color: var(--text3); }
+
+/* ---------- layout ---------- */
+.frames { display: flex; flex-wrap: wrap; gap: 36px; justify-content: center; align-items: flex-start; max-width: 1040px; margin: 0 auto; }
+.fwrap { width: 320px; }
+.panel {
+  width: 320px; min-height: 452px; background: var(--panel); border-radius: 12px;
+  box-shadow: var(--shadow), 0 0 0 .5px var(--edge);
+  padding: 14px 14px 12px; display: flex; flex-direction: column; overflow: hidden;
+}
+.caption { margin-top: 12px; font-size: 12px; line-height: 1.45; color: var(--text2); width: 320px; }
+.caption b { color: var(--text); font-weight: 600; }
+.caption p + p { margin-top: 3px; }
+
+/* status colours: green < 60, orange 60-85, red > 85 */
+.st { --c: var(--green); }
+.st.o { --c: var(--orange); }
+.st.r { --c: var(--red); }
+
+/* ---------- main screen ---------- */
+.hero { font-size: 16px; font-weight: 650; line-height: 1.28; letter-spacing: -.1px; }
+.hero .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; vertical-align: 1px; }
+.hero-sub { margin-top: 5px; font-size: 12px; color: var(--text2); line-height: 1.4; }
+
+.acct {
+  margin-top: 8px; background: var(--row); border-radius: 10px; padding: 9px 11px 9px;
+  cursor: pointer; transition: background .15s;
+}
+.acct:hover { background: var(--row-open); }
+.acct .top { display: flex; justify-content: space-between; align-items: baseline; }
+.acct .name { font-size: 14px; font-weight: 600; }
+.acct .name small { font-size: 11px; font-weight: 600; color: var(--text3); margin-left: 4px; text-transform: uppercase; letter-spacing: .03em; }
+.acct .figs { font-size: 12px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.acct .figs .pct { font-size: 15px; font-weight: 700; color: var(--c); margin-right: 6px; }
+.acct .figs .flag { color: var(--c); font-weight: 600; }
+
+.meters { margin-top: 8px; display: grid; gap: 6px; }
+.m { display: grid; grid-template-columns: 22px 1fr 30px; align-items: center; gap: 7px; font-size: 11px; color: var(--text3); font-variant-numeric: tabular-nums; }
+.m .v { color: var(--c); font-weight: 600; text-align: right; }
+.bar { position: relative; height: 6px; border-radius: 3px; background: var(--track); }
+.fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--c); }
+.tick { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: var(--text); opacity: .8; }
+
+.detail { display: none; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text2); }
+.acct.open .detail { display: block; }
+.acct.open { background: var(--row-open); }
+.detail .pace { color: var(--text); font-size: 13px; font-weight: 500; line-height: 1.35; }
+.detail .pace .ico { color: var(--c); }
+.detail .sub-rows { margin-top: 7px; display: grid; gap: 3px; }
+.detail .sub-rows div { display: flex; justify-content: space-between; }
+.detail .sub-rows span:last-child { font-variant-numeric: tabular-nums; color: var(--text); }
+.btn-row { margin-top: 9px; display: flex; gap: 6px; }
+.btn { font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 7px; background: var(--btn); color: var(--text); }
+.btn.ghost { background: transparent; color: var(--text2); padding-left: 2px; }
+
+.footer { margin-top: auto; padding-top: 10px; display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--text3); }
+.footer .refresh { color: var(--text2); font-size: 12px; margin-left: 6px; text-decoration: underline; text-underline-offset: 2px; }
+.gear { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--text2); background: var(--row); }
+.gear svg { width: 15px; height: 15px; }
+
+/* ---------- history / plan sheet ---------- */
+.head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.head .back { font-size: 13px; color: var(--text2); display: flex; align-items: center; gap: 2px; }
+.head .title { font-size: 14px; font-weight: 600; }
+.head .sp { width: 40px; }
+.seg { display: flex; background: var(--track); border-radius: 8px; padding: 2px; gap: 2px; }
+.seg span { flex: 1; text-align: center; font-size: 12px; font-weight: 500; padding: 5px 0; border-radius: 6px; color: var(--text2); cursor: pointer; user-select: none; }
+.seg span.on { background: var(--btn); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.view { display: none; }
+.view.on { display: block; }
+
+.sec-h { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 6px; font-size: 13px; font-weight: 600; }
+.sec-h .mini { width: 92px; }
+.chart { position: relative; height: 112px; display: flex; align-items: flex-end; gap: 7px; padding-top: 16px; }
+.chart .avg { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--text2); }
+.chart .avg span { position: absolute; right: 0; top: -17px; font-size: 11px; color: var(--text2); background: var(--panel); padding-left: 4px; }
+.col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; font-size: 11px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.col .b { width: 100%; border-radius: 4px 4px 2px 2px; background: var(--c); opacity: .9; }
+.col .d { margin-top: 4px; height: 14px; color: var(--text3); }
+.col.sel .d { color: var(--text); font-weight: 700; }
+.col .n { height: 14px; margin-bottom: 2px; }
+.stats { margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.stat { background: var(--row); border-radius: 9px; padding: 8px 10px; }
+.stat .k { font-size: 11px; color: var(--text3); }
+.stat .v { font-size: 15px; font-weight: 650; margin-top: 2px; }
+.dayline { margin-top: 8px; background: var(--row); border-radius: 9px; padding: 9px 10px; font-size: 12px; color: var(--text2); }
+.dayline b { color: var(--text); font-size: 14px; font-weight: 650; }
+.link-row { margin-top: auto; padding-top: 10px; display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 500; border-top: 1px solid var(--line); }
+.link-row span:last-child { color: var(--text3); }
+
+.plan-row { display: grid; grid-template-columns: 64px 1fr; gap: 8px; align-items: center; margin-top: 9px; font-size: 12px; color: var(--text2); }
+.pbar { position: relative; height: 16px; border-radius: 4px; background: rgba(79,196,106,.42); overflow: hidden; }
+.pbar i { position: absolute; top: 0; bottom: 0; display: block; }
+.pbar .use { background: var(--orange); }
+.pbar .lock { background: var(--red); }
+.pbar .best { border: 2px solid var(--text); border-radius: 4px; top: -2px; bottom: -2px; background: rgba(255,255,255,.08); }
+.axis { margin: 4px 0 0 72px; display: flex; justify-content: space-between; font-size: 11px; color: var(--text3); }
+.legend { margin-top: 8px; display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--text2); }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.best-card { margin-top: 10px; background: var(--row); border-radius: 9px; padding: 9px 10px; font-size: 12px; color: var(--text2); line-height: 1.4; }
+.best-card b { color: var(--text); }
+.streak { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; margin-top: 10px; font-size: 13px; }
+.streak .w { font-weight: 650; font-size: 14px; }
+.streak .k { color: var(--text3); font-size: 12px; }
+.mark { display: inline-block; width: 16px; height: 16px; border-radius: 4px; background: var(--c); margin-right: 3px; vertical-align: -3px; }
+.mark.off { background: var(--track); }
+
+/* ---------- settings ---------- */
+.set-title { font-size: 15px; font-weight: 650; }
+.set-sec { margin-top: 11px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--text3); margin-bottom: 2px; }
+.srow {
+  display: flex; justify-content: space-between; align-items: center; min-height: 28px;
+  padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 13px;
+}
+.srow:last-child { border-bottom: 0; }
+.srow .val { color: var(--text2); font-size: 12px; display: flex; align-items: center; gap: 4px; }
+.srow .chev { color: var(--text3); font-size: 13px; }
+.srow .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); display: inline-block; }
+.srow .tag { font-size: 10px; font-weight: 600; color: var(--text3); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+.tog { width: 32px; height: 19px; border-radius: 10px; background: var(--toggle); position: relative; flex: none; }
+.tog::after { content: ""; position: absolute; top: 2px; right: 2px; width: 15px; height: 15px; border-radius: 50%; background: var(--knob); box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.tog.off { background: var(--track); }
+.tog.off::after { right: auto; left: 2px; }
+.seg.mini-seg { width: 96px; flex: none; }
+.seg.mini-seg span { font-size: 11px; padding: 3px 0; }
+.set-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--text3); }
+.set-foot .btn { font-size: 12px; }
+
+/* ---------- small screens ---------- */
+@media (max-width: 720px) {
+  .frames { gap: 28px; }
+}
+</style>
+</head>
+<body>
+
+<!-- Menu bar item: 24pt strip. Worst-first: one ring, the account that runs out first, and when. -->
+<div class="menubar" role="img" aria-label="Menu bar item">
+  <span class="note">Menu bar: worst account first, one ring, time to trouble</span>
+  <span class="item hl">
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="6" fill="none" stroke="rgba(127,127,135,.45)" stroke-width="2.4"/>
+      <circle cx="8" cy="8" r="6" fill="none" stroke="#ff6b61" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="36 38" transform="rotate(-90 8 8)"/>
+    </svg>
+    <span>ChatGPT 28m</span>
+  </span>
+  <span class="clock">11:37 PM</span>
+</div>
+
+<div class="frames">
+
+  <!-- ============ FRAME 1: MAIN SCREEN ============ -->
+  <div class="fwrap">
+    <div class="panel" id="main">
+      <div class="hero">
+        <span class="dot"></span>ChatGPT runs out in 28m. Gemini has room.
+      </div>
+      <div class="hero-sub">Claude runs out in 1h 7m, 1h 3m before its reset. Gemini is 46% free at reset.</div>
+
+      <!-- Sorted by urgency. The open row shows the detail that used to be on the Overview tab. -->
+      <div class="acct st r open" onclick="this.classList.toggle('open')">
+        <div class="top">
+          <div class="name">ChatGPT</div>
+          <div class="figs"><span class="pct">88%</span>1h 40m</div>
+        </div>
+        <div class="meters">
+          <div class="m"><span>5h</span><div class="bar"><div class="fill" style="width:88%"></div><div class="tick" style="left:67%"></div></div><span class="v">88</span></div>
+          <div class="m"><span>7d</span><div class="bar"><div class="fill" style="width:64%"></div><div class="tick" style="left:69%"></div></div><span class="v">64</span></div>
+        </div>
+        <div class="detail">
+          <div class="pace"><span class="ico">&#9650;</span> On track to hit the 5-hour limit at 12:05 AM, 1h 13m before the reset.</div>
+          <div class="sub-rows">
+            <div><span>Weekly (all models)</span><span>64%, resets in 2d 4h</span></div>
+          </div>
+          <div class="btn-row">
+            <button class="btn">History &amp; plan</button>
+            <button class="btn ghost">Refresh</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="acct st" onclick="this.classList.toggle('open')">
+        <div class="top">
+          <div class="name">Claude Work</div>
+          <div class="figs"><span class="pct">72%</span>2h 9m</div>
+        </div>
+        <div class="meters">
+          <div class="m"><span>5h</span><div class="bar"><div class="fill" style="width:72%"></div><div class="tick" style="left:57%"></div></div><span class="v">72</span></div>
+          <div class="m"><span>7d</span><div class="bar"><div class="fill" style="width:38%"></div><div class="tick" style="left:55%"></div></div><span class="v">38</span></div>
+        </div>
+        <div class="detail">
+          <div class="pace"><span class="ico">&#9650;</span> On track to hit the 5-hour limit in 1h 7m, 1h 3m before reset.</div>
+          <div class="sub-rows">
+            <div><span>Weekly (all models)</span><span>38%, 3d 6h</span></div>
+            <div><span>Weekly Sonnet</span><span>21%</span></div>
+          </div>
+          <div class="btn-row"><button class="btn">History &amp; plan</button></div>
+        </div>
+      </div>
+
+      <div class="acct st" onclick="this.classList.toggle('open')">
+        <div class="top">
+          <div class="name">Gemini <small>beta</small></div>
+          <div class="figs"><span class="pct">18%</span>3h 20m</div>
+        </div>
+        <div class="meters">
+          <div class="m"><span>5h</span><div class="bar"><div class="fill" style="width:18%"></div><div class="tick" style="left:33%"></div></div><span class="v">18</span></div>
+          <div class="m"><span>7d</span><div class="bar"><div class="fill" style="width:31%"></div><div class="tick" style="left:40%"></div></div><span class="v">31</span></div>
+        </div>
+        <div class="detail">
+          <div class="pace"><span class="ico">&#10003;</span> Gemini Models, on pace. Other groups: Claude and GPT 6%, Gemini 4 Argon 44%.</div>
+          <div class="btn-row"><button class="btn">History &amp; plan</button></div>
+        </div>
+      </div>
+
+      <div class="footer">
+        <span>Updated 11:37 PM <span class="refresh">Refresh</span></span>
+        <button class="gear" aria-label="Settings" onclick="">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="caption">
+      <p><b>Main screen.</b> One line answers "am I OK?" Every account is one stacked row, sorted by urgency. Tap a row to open its pace and groups in place.</p>
+      <p><b>Solves:</b> three layers of navigation (chips, tabs, duplicate ring row), no hierarchy, and the ring that did not show the percent.</p>
+      <p>Each meter has a tick for even pace. Panel stays about 460pt tall, open or closed.</p>
+    </div>
+  </div>
+
+  <!-- ============ FRAME 2: HISTORY / PLAN / STREAKS SHEET ============ -->
+  <div class="fwrap">
+    <div class="panel" id="sheet">
+      <div class="head">
+        <span class="back">&#8249; Claude Work</span>
+        <span class="title">Details</span>
+        <span class="sp"></span>
+      </div>
+
+      <div class="seg" id="sheetseg">
+        <span class="on" data-view="hist">History</span>
+        <span data-view="plan">Plan 24h</span>
+        <span data-view="streak">Streaks</span>
+      </div>
+
+      <!-- History -->
+      <div class="view on" data-view="hist">
+        <div class="sec-h"><span>Last 7 days, peak</span><div class="seg mini-seg"><span class="on">7d</span><span>30d</span></div></div>
+        <div class="chart">
+          <div class="avg" style="bottom:calc(69% * 112 / 100 - 0px)"><span>avg 69%</span></div>
+          <div class="col"><span class="n">69</span><div class="b" style="height:69%;--c:var(--orange)"></div><span class="d">Tue</span></div>
+          <div class="col"><span class="n">88</span><div class="b" style="height:88%;--c:var(--red)"></div><span class="d">Wed</span></div>
+          <div class="col"><span class="n">54</span><div class="b" style="height:54%;--c:var(--green)"></div><span class="d">Thu</span></div>
+          <div class="col"><span class="n">35</span><div class="b" style="height:35%;--c:var(--green)"></div><span class="d">Fri</span></div>
+          <div class="col"><span class="n">100</span><div class="b" style="height:100%;--c:var(--red)"></div><span class="d">Sat</span></div>
+          <div class="col sel"><span class="n">63</span><div class="b" style="height:63%;--c:var(--orange)"></div><span class="d">Sun</span></div>
+          <div class="col"><span class="n">72</span><div class="b" style="height:72%;--c:var(--orange)"></div><span class="d">Mon</span></div>
+        </div>
+        <div class="stats">
+          <div class="stat"><div class="k">Hit the limit</div><div class="v">1 day</div></div>
+          <div class="stat"><div class="k">Busiest day</div><div class="v">Saturday</div></div>
+        </div>
+        <div class="dayline"><b>Sunday, Nov 1</b><br>Peak 63%, 37% to spare. Tap a bar to see its day.</div>
+      </div>
+
+      <!-- Plan -->
+      <div class="view" data-view="plan">
+        <div class="sec-h"><span>Next 24 hours</span></div>
+        <div class="plan-row"><span>Claude</span>
+          <div class="pbar"><i class="use" style="left:0;width:4.7%"></i><i class="lock" style="left:4.7%;width:4.3%"></i></div></div>
+        <div class="plan-row"><span>ChatGPT</span>
+          <div class="pbar"><i class="use" style="left:0;width:2%"></i><i class="lock" style="left:2%;width:5%"></i><i class="best" style="left:7%;width:12.5%"></i></div></div>
+        <div class="plan-row"><span>Gemini</span>
+          <div class="pbar"><i class="use" style="left:0;width:14%"></i></div></div>
+        <div class="axis"><span>now</span><span>+6h</span><span>+12h</span><span>+18h</span><span>+24h</span></div>
+        <div class="legend">
+          <span><i style="background:var(--orange)"></i>In use</span>
+          <span><i style="background:var(--red)"></i>Locked out</span>
+          <span><i style="background:rgba(79,196,106,.42)"></i>Fresh</span>
+          <span><i style="border:2px solid var(--text);width:9px;height:9px"></i>Best window</span>
+        </div>
+        <div class="best-card"><b>Best time for a big task:</b> start a long ChatGPT task at 1:17 AM, right after it resets, for about 3 hours of fresh quota.</div>
+      </div>
+
+      <!-- Streaks -->
+      <div class="view" data-view="streak">
+        <div class="sec-h"><span>Weeks without hitting the limit</span></div>
+        <div class="streak">
+          <span class="w">3 weeks</span><span class="k">Claude Work, last 3 weeks under 100%</span>
+          <span class="w">1 week</span><span class="k">ChatGPT, since Nov 1</span>
+        </div>
+        <div class="dayline" style="margin-top:12px">Streaks are sample figures for this mockup.</div>
+      </div>
+
+      <div class="link-row"><span>Open full history</span><span>&#8250;</span></div>
+    </div>
+    <div class="caption">
+      <p><b>History, Plan and Streaks as a sheet.</b> Opened from the expanded row, one segmented control, same panel height as the main screen.</p>
+      <p><b>Solves:</b> History and Plan were top-level tabs that repeated the account chips. They are now secondary to the account.</p>
+      <p>Tap the segments to switch views. Bars use the same green, orange and red rule as the rows.</p>
+    </div>
+  </div>
+
+  <!-- ============ FRAME 3: SETTINGS LIST ============ -->
+  <div class="fwrap">
+    <div class="panel" id="settings">
+      <div class="head">
+        <span class="back">&#8249; Overview</span>
+        <span class="title">Settings</span>
+        <span class="sp"></span>
+      </div>
+
+      <div class="set-sec">Menu bar</div>
+      <div class="srow"><span>Style</span><span class="val">Worst first <span class="chev">&#8250;</span></span></div>
+      <div class="srow"><span>Text shows</span><div class="seg mini-seg"><span class="on">5h</span><span>7d</span></div></div>
+      <div class="srow"><span>Rings in menu bar</span><span class="val">3 of 5 <span class="chev">&#8250;</span></span></div>
+
+      <div class="set-sec">Alerts</div>
+      <div class="srow"><span>Near limit</span><span class="val">at 85% <span class="chev">&#8250;</span></span></div>
+
+      <div class="set-sec">Accounts</div>
+      <div class="srow"><span><span class="dot" style="--c:var(--orange);background:var(--orange)"></span>&nbsp; Claude Work</span><span class="val"><span class="chev">&#8250;</span></span></div>
+      <div class="srow"><span><span class="dot" style="background:var(--red)"></span>&nbsp; ChatGPT</span><span class="val"><span class="chev">&#8250;</span></span></div>
+      <div class="srow"><span><span class="dot" style="background:var(--green)"></span>&nbsp; Gemini <span class="tag">beta</span></span><span class="val"><span class="chev">&#8250;</span></span></div>
+      <div class="srow"><span style="color:var(--text2)">Add account&hellip;</span><span class="val"><span class="chev">&#8250;</span></span></div>
+
+      <div class="set-sec">General</div>
+      <div class="srow"><span>Launch at login</span><span class="tog"></span></div>
+      <div class="srow"><span>Pulse near the limit</span><span class="tog"></span></div>
+
+      <div class="set-foot">
+        <span>Pacer 1.0.1 (15)</span>
+        <button class="btn">Quit Pacer</button>
+      </div>
+    </div>
+    <div class="caption">
+      <p><b>Settings as a grouped list.</b> Four short sections, each row opens its own page. Rename, sign out and remove live on the account page.</p>
+      <p><b>Solves:</b> the long form with 5 menu bar tiles, 5 ring checkboxes, and a 5-icon tab row. The dup "Rings show" picker is gone.</p>
+      <p>Ring colours per service are on the "Rings in menu bar" page, next to a live preview.</p>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  // Sheet segments switch views.
+  (function () {
+    var seg = document.getElementById('sheetseg');
+    var sheet = document.getElementById('sheet');
+    seg.querySelectorAll('span').forEach(function (s) {
+      s.addEventListener('click', function () {
+        seg.querySelectorAll('span').forEach(function (x) { x.classList.remove('on'); });
+        s.classList.add('on');
+        var key = s.getAttribute('data-view');
+        sheet.querySelectorAll('.view').forEach(function (v) {
+          v.classList.toggle('on', v.getAttribute('data-view') === key);
+        });
+      });
+    });
+    // Settings toggles.
+    document.querySelectorAll('#settings .tog').forEach(function (t) {
+      t.addEventListener('click', function () { t.classList.toggle('off'); });
+    });
+  })();
+</script>
+</body>
+</html>

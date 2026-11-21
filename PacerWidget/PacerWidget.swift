@@ -58,6 +58,15 @@ struct BarRow: View {
     }
 }
 
+/// "Updated 2h ago" once Pacer's data is more than an hour old, nil while it is fresh.
+private func staleNote(_ updated: Date?) -> String? {
+    guard let updated else { return nil }
+    let age = Date.now.timeIntervalSince(updated)
+    guard age > 3600 else { return nil }
+    let hours = Int(age / 3600)
+    return hours < 24 ? "Updated \(hours)h ago" : "Updated \(hours / 24)d ago"
+}
+
 struct SmallView: View {
     let account: WidgetAccount?
 
@@ -71,7 +80,7 @@ struct SmallView: View {
                 Text(account.label).font(.system(size: 11, weight: .medium)).lineLimit(1)
             }
         } else {
-            Text(account?.signedOut == true ? "Sign in to Pacer" : "Open Pacer to start")
+            Text(account == nil ? "Open Pacer to start" : account?.signedOut == true ? "Sign in to Pacer" : "Waiting for usage")
                 .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
     }
@@ -83,30 +92,41 @@ struct UsageWidgetView: View {
 
     var body: some View {
         let accounts = entry.payload?.accounts ?? []
-        switch family {
-        case .systemSmall:
-            SmallView(account: accounts.first { $0.short != nil || $0.long != nil } ?? accounts.first)
-        case .systemMedium:
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(accounts.prefix(3)) { account in
-                    if account.signedOut { Text("\(account.label): signed out").font(.system(size: 12)).foregroundStyle(.secondary) }
-                    else { BarRow(title: account.label, limit: account.short ?? account.long,
-                                    base: (account.short == nil ? account.palette?.innerColor : account.palette?.outerColor) ?? Level.defaultBase) }
-                }
-                if accounts.isEmpty { Text("Open Pacer to start").font(.system(size: 12)).foregroundStyle(.secondary) }
-                Spacer(minLength: 0)
-            }
-        default:
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(accounts.prefix(4)) { account in
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(account.label).font(.system(size: 13, weight: .medium))
-                        if account.signedOut { Text("Signed out").font(.system(size: 12)).foregroundStyle(.secondary) }
-                        BarRow(title: account.short?.title ?? "", limit: account.short, base: account.palette?.outerColor ?? Level.defaultBase)
-                        BarRow(title: account.long?.title ?? "", limit: account.long, base: account.palette?.innerColor ?? Level.defaultBase)
+        let note = staleNote(entry.payload?.updated)
+        VStack(alignment: .leading, spacing: 4) {
+            Group {
+                switch family {
+                case .systemSmall:
+                    SmallView(account: accounts.first { $0.short != nil || $0.long != nil } ?? accounts.first)
+                case .systemMedium:
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(accounts.prefix(3)) { account in
+                            if account.signedOut { Text("\(account.label): signed out").font(.system(size: 12)).foregroundStyle(.secondary) }
+                            else if account.short == nil && account.long == nil { Text("\(account.label): waiting for usage").font(.system(size: 12)).foregroundStyle(.secondary) }
+                            else { BarRow(title: account.label, limit: account.short ?? account.long,
+                                            base: (account.short == nil ? account.palette?.innerColor : account.palette?.outerColor) ?? Level.defaultBase) }
+                        }
+                        if accounts.isEmpty { Text("Open Pacer to start").font(.system(size: 12)).foregroundStyle(.secondary) }
+                        Spacer(minLength: 0)
+                    }
+                default:
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(accounts.prefix(4)) { account in
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(account.label).font(.system(size: 13, weight: .medium))
+                                if account.signedOut { Text("Signed out").font(.system(size: 12)).foregroundStyle(.secondary) }
+                                else if account.short == nil && account.long == nil { Text("Waiting for usage").font(.system(size: 12)).foregroundStyle(.secondary) }
+                                BarRow(title: account.short?.title ?? "", limit: account.short, base: account.palette?.outerColor ?? Level.defaultBase)
+                                BarRow(title: account.long?.title ?? "", limit: account.long, base: account.palette?.innerColor ?? Level.defaultBase)
+                            }
+                        }
+                        Spacer(minLength: 0)
                     }
                 }
-                Spacer(minLength: 0)
+            }
+            .opacity(note == nil ? 1 : 0.4)   // dim the numbers when they are old
+            if let note {
+                Text(note).font(.system(size: 10)).foregroundStyle(.secondary)
             }
         }
     }

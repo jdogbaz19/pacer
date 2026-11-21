@@ -3,5 +3,10 @@
 <plist version="1.0"><dict>
 <key>com.apple.security.app-sandbox</key><true/>
 <key>com.apple.security.network.client</key><true/>
+<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key><array><string>/.gemini/antigravity/log/</string><string>/.gemini/antigravity/daemon/</string></array>
+<key>com.apple.security.temporary-exception.mach-lookup.global-name</key><array>
+<string>com.joshbrawley.pacer-spks</string>
+<string>com.joshbrawley.pacer-spki</string>
+</array>
 <key>com.apple.security.application-groups</key><array><string>KK8UJ36QK9.group.com.joshbrawley.pacer</string></array>
 </dict></plist>

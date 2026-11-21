@@ -43,8 +43,9 @@ extension Provider {
             const t = await r.text();
             return JSON.stringify({status: r.status, challenge: !!r.headers.get('cf-mitigated') || /Just a moment/.test(t), body: t});
             """)
-        case .gemini:
-            // Gemini's usage lives on a rendered page, not an API, so each refresh loads it and reads its text.
+        case .gemini, .geminiChat:
+            // Gemini Chat always reads this page (the chat limits); Gemini reads it only without the Gemini Mac app
+            // (see GeminiAppQuota). The usage lives on a rendered page, not an API, so each refresh loads it and reads its text.
             ProviderSpec(host: "gemini.google.com", loginURL: URL(string: "https://gemini.google.com/usage")!,
                          title: "Sign in to Gemini", dataNames: ["google", "gemini", "gstatic"],
                          pageURL: URL(string: "https://gemini.google.com/usage")!, script: """
@@ -86,6 +87,35 @@ extension Provider {
               }
               if (percent !== null) cur.limits.push({label: m[1], percent: percent, reset: reset});
             }
+            // The page rounds its numbers and gives resets as clock text. Google's own usage call for the same page returns
+            // them exactly: [remaining, fractionUsed, kind (1 = 5 hours, 2 = week), [[resetEpochSec, nanos]], ..., limit].
+            // Used only for the first group (the chat limits) and only where it agrees with the page to within a point,
+            // so a changed reply can't put a wrong number on screen.
+            try {
+              const w = window.WIZ_global_data || {};
+              const first = groups[0];
+              if (w.SNlM0e && first) {
+                const rpc = await fetch('/_/BardChatUi/data/batchexecute?rpcids=jSf9Qc&source-path=%2Fusage' + (w.cfb2h ? '&bl=' + encodeURIComponent(w.cfb2h) : ''), {
+                  method: 'POST', credentials: 'include',
+                  headers: {'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'},
+                  body: 'f.req=' + encodeURIComponent(JSON.stringify([[['jSf9Qc', '[]', null, 'generic']]])) + '&at=' + encodeURIComponent(w.SNlM0e) + '&'
+                });
+                const line = (await rpc.text()).split('\\n').find(l => l.includes('wrb.fr') && l.includes('jSf9Qc'));
+                const exact = {};
+                for (const q of JSON.parse(JSON.parse(line)[0][2])[1]) {
+                  const used = q[1], epoch = q[3] && q[3][0] && q[3][0][0];
+                  if ((q[2] === 1 || q[2] === 2) && typeof used === 'number' && used >= 0 && used <= 1) exact[q[2]] = {used: used * 100, epoch: epoch};
+                }
+                for (const lim of first.limits) {
+                  const e = exact[/weekly/i.test(lim.label) ? 2 : 1];
+                  if (!e || Math.abs(e.used - lim.percent) > 1) continue;
+                  lim.percent = e.used;
+                  const nowSec = Date.now() / 1000;
+                  // Seconds, within the next month: anything else (e.g. milliseconds) is ignored and the page's text is used.
+                  if (typeof e.epoch === 'number' && e.epoch > nowSec && e.epoch < nowSec + 31 * 86400) lim.resetEpoch = e.epoch;
+                }
+              }
+            } catch (e) {}
             return JSON.stringify({status: 200, body: JSON.stringify({groups: groups.filter(g => g.limits.length)})});
             """)
         }
@@ -134,6 +164,7 @@ final class WebSession: NSObject, WKNavigationDelegate {
     func updateTitle(for account: Account) { window.title = Self.windowTitle(spec, account) }
 
     func showSignIn() {
+        CrashReporter.note("Open sign-in window for \(spec.host)")
         if webView.url?.host != spec.host { webView.load(URLRequest(url: spec.loginURL)) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -151,10 +182,21 @@ final class WebSession: NSObject, WKNavigationDelegate {
         webView.load(URLRequest(url: spec.loginURL))
     }
 
+    /// Clears everything in the app's default web storage (used by Delete my data, after every account is removed),
+    /// including sign-ins of accounts whose window was never opened this launch.
+    static func wipeDefaultStore() async {
+        let store = WKWebsiteDataStore.default()
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        let records = await store.dataRecords(ofTypes: types)
+        await store.removeData(ofTypes: types, for: records)
+    }
+
     /// Wipes this account's storage for good (used when the account is removed).
-    func destroy() async {
+    /// `wipeSharedStore` is false when another account still uses the same default web storage (accounts saved
+    /// before Gemini and Gemini Chat were told apart): its cookies stay, so that account keeps its sign-in.
+    func destroy(wipeSharedStore: Bool = true) async {
         window.orderOut(nil)
-        await signOut()
+        if storeID != nil || wipeSharedStore { await signOut() }
         if let storeID { try? await WKWebsiteDataStore.remove(forIdentifier: storeID) }
     }
 

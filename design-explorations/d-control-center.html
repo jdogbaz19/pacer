@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pacer - D: Control Center tiles</title>
+<style>
+  /* ---------- tokens: dark is the default look ---------- */
+  :root {
+    color-scheme: dark;
+    --bg: #1b1b1e;
+    --panel: #2a2a2e;
+    --win: #2b2b2f;
+    --wt: #37373c;
+    --side: #303035;
+    --mb: #121214;
+    --mbon: rgba(255,255,255,.16);
+    --edge: rgba(255,255,255,.14);
+    --tile: rgba(255,255,255,.075);
+    --tile-line: rgba(255,255,255,.07);
+    --raise: #55555c;
+    --text: #f5f5f7;
+    --text2: #c4c4cb;
+    --hair: rgba(255,255,255,.1);
+    --track: rgba(255,255,255,.14);
+    --fill: rgba(255,255,255,.1);
+    --ok: #32d74b;
+    --warn: #ff9f0a;
+    --bad: #ff6057;
+    --ok-bg: rgba(50,215,75,.14);
+    --warn-bg: rgba(255,159,10,.16);
+    --bad-bg: rgba(255,96,87,.17);
+    --accent: #0a84ff;
+    --svc-claude: #0a84ff;
+    --svc-gpt: #bf5af2;
+    --svc-gem: #ff375f;
+    --slate: #8e8e98;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      color-scheme: light;
+      --bg: #dcdce2;
+      --panel: #f2f2f6;
+      --win: #f7f7f9;
+      --wt: #e6e6ea;
+      --side: #ececf1;
+      --mb: #e7e7ec;
+      --mbon: rgba(0,0,0,.09);
+      --edge: rgba(0,0,0,.12);
+      --tile: #ffffff;
+      --tile-line: rgba(0,0,0,.06);
+      --raise: #ffffff;
+      --text: #1d1d22;
+      --text2: #4f4f58;
+      --hair: rgba(0,0,0,.09);
+      --track: rgba(0,0,0,.1);
+      --fill: rgba(0,0,0,.06);
+      --ok: #1f8a3a;
+      --warn: #a65a00;
+      --bad: #c8281e;
+      --ok-bg: rgba(31,138,58,.12);
+      --warn-bg: rgba(166,90,0,.11);
+      --bad-bg: rgba(200,40,30,.1);
+      --accent: #0a6cff;
+      --svc-claude: #0a6cff;
+      --svc-gpt: #8e35d6;
+      --svc-gem: #d4245a;
+      --slate: #6b6b75;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    font-size: 13px;
+    line-height: 1.35;
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+    padding: 0 40px 48px;
+  }
+  button { font-family: inherit; }
+  svg { display: block; }
+
+  /* ---------- menu bar strip (24pt high) ---------- */
+  .page-top { max-width: 1280px; margin: 0 auto; }
+  .mbar {
+    height: 24px;
+    width: 100%;
+    background: var(--mb);
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    font-size: 13px;
+    color: var(--text);
+    border-radius: 0 0 6px 6px;
+    box-shadow: 0 1px 0 var(--hair);
+  }
+  .mbar .sys { display: flex; align-items: center; gap: 12px; color: var(--text2); padding: 0 6px; }
+  .mbi {
+    display: flex; align-items: center; gap: 6px;
+    height: 20px; padding: 0 6px; border-radius: 5px;
+  }
+  .mbi.on { background: var(--mbon); }
+  .mrings { display: flex; gap: 5px; }
+  .mr { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .mr i { display: block; width: 11px; height: 2px; border-radius: 2px; }
+  .mrd { width: 6px; height: 6px; border-radius: 50%; background: var(--bad); margin: -8px 0 0 -4px; }
+  .mbi .pct { font-weight: 600; }
+  .mbi .sep { color: var(--text2); }
+  .mbi .rs { color: var(--text2); }
+
+  /* ---------- stage ---------- */
+  .stage {
+    max-width: 1280px;
+    margin: 28px auto 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 40px;
+    align-items: flex-start;
+  }
+  .fig { display: flex; flex-direction: column; gap: 16px; }
+  .fig .cap { font-size: 13px; color: var(--text2); line-height: 1.45; }
+  .fig .cap p { margin: 0 0 3px; }
+  .fig .cap p:first-child { color: var(--text); font-weight: 600; }
+  .fig-hd { font-size: 12px; font-weight: 600; color: var(--text2); letter-spacing: .02em; text-transform: uppercase; }
+
+  /* ---------- popover panel (320pt) ---------- */
+  .panel {
+    width: 320px;
+    background: var(--panel);
+    border-radius: 14px;
+    box-shadow: inset 0 0 0 .5px var(--edge), 0 22px 50px rgba(0,0,0,.42);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    color: var(--text);
+  }
+  .ph {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 14px 10px 16px;
+  }
+  .ttl { font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+  .acts { display: flex; align-items: center; gap: 2px; }
+  .upd { font-size: 12px; color: var(--text2); margin-right: 6px; }
+  .ib {
+    width: 28px; height: 28px; border-radius: 8px; border: 0;
+    background: transparent; color: var(--text2);
+    display: grid; place-items: center; padding: 0;
+  }
+  .ib:hover { background: var(--fill); }
+
+  .tiles { display: flex; flex-direction: column; gap: 8px; padding: 0 12px; }
+  .tile {
+    background: var(--tile);
+    border-radius: 14px;
+    box-shadow: inset 0 0 0 .5px var(--tile-line);
+  }
+
+  /* account tile: large */
+  .acct {
+    display: grid;
+    grid-template-columns: 84px 1fr;
+    gap: 14px;
+    align-items: center;
+    padding: 14px 14px 13px;
+  }
+  .acct.with-strip { row-gap: 10px; }
+  .ring { position: relative; width: 84px; height: 84px; }
+  .ring .c {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    line-height: 1.1;
+  }
+  .ring .pct { font-size: 16px; font-weight: 650; }
+  .ring .rs { font-size: 12px; color: var(--text2); margin-top: 1px; }
+  .trk { fill: none; stroke: var(--track); stroke-width: 9; }
+  .arc { fill: none; stroke-width: 9; stroke-linecap: round; }
+  .ok { stroke: var(--ok); }
+  .warn { stroke: var(--warn); }
+  .bad { stroke: var(--bad); }
+  .tx-ok { color: var(--ok); }
+  .tx-warn { color: var(--warn); }
+  .tx-bad { color: var(--bad); }
+
+  .name { font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .tag {
+    font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 6px;
+    background: var(--fill); color: var(--text2);
+  }
+  .tag.bad { background: var(--bad-bg); color: var(--bad); }
+  .groupsel {
+    margin-top: 5px;
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; font-weight: 600; color: var(--text);
+    background: var(--fill); border-radius: 7px; padding: 3px 8px;
+  }
+  .lines { list-style: none; margin: 7px 0 0; padding: 0; display: grid; gap: 5px; }
+  .lines li { display: grid; grid-template-columns: 1fr auto; font-size: 13px; color: var(--text2); align-items: center; }
+  .lines .pv { font-weight: 650; color: var(--text); }
+  .lines .pv.tx-ok, .lines .pv.tx-warn, .lines .pv.tx-bad { font-weight: 700; }
+  .sdot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 7px; vertical-align: 1px; }
+
+  .strip {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 10px; border-radius: 9px;
+    font-size: 13px; font-weight: 500; line-height: 1.3;
+  }
+  .strip.warn { background: var(--warn-bg); color: var(--warn); }
+  .strip.bad { background: var(--bad-bg); color: var(--bad); }
+  .strip span { color: var(--text); }
+
+  /* recommendation: wide tile */
+  .rec { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+  .rec .h { font-size: 15px; font-weight: 650; }
+  .rec .s { font-size: 13px; color: var(--text2); margin-top: 2px; line-height: 1.35; }
+  .btn {
+    font-size: 13px; font-weight: 600; color: var(--text);
+    background: var(--fill); border: 0; border-radius: 8px;
+    padding: 6px 11px; white-space: nowrap; cursor: pointer;
+  }
+
+  /* small tiles */
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .sm {
+    padding: 11px 12px 12px; display: flex; flex-direction: column; gap: 8px;
+    text-align: left; color: var(--text); border: 0; cursor: pointer;
+  }
+  .sm .sh { font-size: 13px; font-weight: 650; display: flex; justify-content: space-between; align-items: center; }
+  .sm .sh svg { color: var(--text2); }
+  .sm .sc { font-size: 12px; color: var(--text2); }
+  .minibars { height: 38px; display: flex; align-items: flex-end; gap: 4px; }
+  .minibars i { flex: 1; border-radius: 3px 3px 1px 1px; display: block; }
+  .planrows { display: grid; gap: 5px; }
+  .planrows .r { display: flex; height: 7px; border-radius: 4px; overflow: hidden; background: var(--ok); opacity: 1; }
+  .planrows .r b { display: block; height: 100%; }
+  .planrows .r .use { background: var(--slate); }
+  .planrows .r .lock { background: var(--bad); }
+  .planrows .r .best { background: var(--ok); box-shadow: inset 0 0 0 1.5px var(--text); border-radius: 3px; }
+
+  .pf {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 16px 13px; font-size: 13px;
+  }
+  .link { background: none; border: 0; padding: 4px 0; color: var(--accent); font-size: 13px; font-weight: 500; cursor: pointer; }
+  .link.plain { color: var(--text2); }
+
+  /* ---------- detail view: History ---------- */
+  .dh {
+    display: grid; grid-template-columns: 74px 1fr auto; align-items: center;
+    padding: 12px 12px 8px 10px;
+  }
+  .back {
+    display: flex; align-items: center; gap: 2px; background: none; border: 0;
+    color: var(--accent); font-size: 13px; font-weight: 500; padding: 4px 4px; cursor: pointer;
+  }
+  .dh .dt { font-size: 15px; font-weight: 700; text-align: center; }
+  .seg {
+    display: inline-flex; background: var(--fill); border-radius: 7px; padding: 2px;
+  }
+  .seg button {
+    font-size: 12px; font-weight: 500; color: var(--text2); border: 0; background: none;
+    padding: 3px 9px; border-radius: 5px;
+  }
+  .seg button.on { background: var(--raise); color: var(--text); font-weight: 650; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+
+  .body { display: flex; flex-direction: column; gap: 10px; padding: 4px 12px 14px; }
+  .sect { display: flex; flex-direction: column; gap: 8px; }
+  .sect h4 { margin: 0; font-size: 13px; font-weight: 650; display: flex; justify-content: space-between; align-items: baseline; }
+  .sect h4 span { font-size: 12px; font-weight: 500; color: var(--text2); }
+
+  .chartwrap { display: grid; grid-template-columns: 24px 1fr; gap: 6px; padding: 10px 10px 8px; }
+  .ylab { height: 118px; display: flex; flex-direction: column; justify-content: space-between; font-size: 12px; color: var(--text2); text-align: right; line-height: 1; padding-top: 0; }
+  .ylab span { transform: translateY(-5px); }
+  .ylab span:last-child { transform: translateY(5px); }
+  .plot {
+    position: relative; height: 118px; display: flex; align-items: flex-end; gap: 6px;
+    border-bottom: 1px solid var(--hair);
+    background-image: linear-gradient(var(--hair) 1px, transparent 1px);
+    background-size: 100% 50%;
+    background-repeat: no-repeat;
+    background-position: 0 0;
+  }
+  .plot .col { flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
+  .plot .col i { display: block; width: 100%; max-width: 26px; border-radius: 5px 5px 2px 2px; }
+  .avg {
+    position: absolute; left: 0; right: 0; bottom: 69%;
+    border-top: 1.5px dashed var(--accent);
+  }
+  .avg span {
+    position: absolute; right: 0; top: -20px;
+    font-size: 12px; font-weight: 650; color: var(--accent);
+  }
+  .xlab { display: flex; gap: 6px; margin-top: 5px; padding-left: 0; }
+  .xlab span { flex: 1; text-align: center; font-size: 12px; color: var(--text2); }
+
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat { padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; }
+  .stat .k { font-size: 12px; color: var(--text2); }
+  .stat .v { font-size: 17px; font-weight: 650; }
+
+  .streak { padding: 11px 12px 12px; display: flex; flex-direction: column; gap: 9px; }
+  .streak .row1 { display: flex; justify-content: space-between; align-items: baseline; }
+  .streak .k { font-size: 12px; color: var(--text2); }
+  .streak .v { font-size: 17px; font-weight: 650; }
+  .squares { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
+  .squares i { height: 18px; border-radius: 4px; display: block; }
+  .squares .l { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; font-size: 12px; color: var(--text2); text-align: center; }
+
+  .day { padding: 11px 12px; display: flex; justify-content: space-between; align-items: center; background: var(--fill); }
+  .day .k { font-size: 12px; color: var(--text2); }
+  .day .v { font-size: 17px; font-weight: 650; }
+  .day .r { font-size: 13px; color: var(--text2); text-align: right; }
+
+  /* ---------- Settings window (560pt) ---------- */
+  .win {
+    width: 560px;
+    background: var(--win);
+    border-radius: 12px;
+    box-shadow: inset 0 0 0 .5px var(--edge), 0 22px 50px rgba(0,0,0,.42);
+    overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  .wt {
+    height: 40px; display: grid; grid-template-columns: 70px 1fr 70px; align-items: center;
+    background: var(--wt); border-bottom: .5px solid var(--hair); padding: 0 14px;
+  }
+  .lights { display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .wtitle { text-align: center; font-size: 13px; font-weight: 650; }
+  .wb { display: grid; grid-template-columns: 168px 1fr; min-height: 640px; }
+  .side {
+    background: var(--side); padding: 12px 10px; border-right: .5px solid var(--hair);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .si {
+    display: flex; align-items: center; gap: 9px; padding: 6px 9px; border-radius: 7px;
+    font-size: 13px; color: var(--text);
+  }
+  .si svg { width: 16px; height: 16px; color: var(--text2); flex: none; }
+  .si.on { background: var(--accent); color: #fff; font-weight: 600; }
+  .si.on svg { color: #fff; }
+  .side .sg { font-size: 12px; color: var(--text2); padding: 10px 9px 4px; font-weight: 600; }
+
+  .pane { padding: 6px 20px 20px; }
+  .pane .ph2 { font-size: 15px; font-weight: 700; margin: 10px 0 0; }
+  .pane h3 {
+    font-size: 12px; font-weight: 600; color: var(--text2);
+    margin: 16px 2px 6px; display: flex; justify-content: space-between; align-items: baseline;
+  }
+  .pane h3 span { font-weight: 500; }
+  .group { background: var(--tile); border-radius: 10px; box-shadow: inset 0 0 0 .5px var(--tile-line); overflow: hidden; }
+  .row {
+    display: flex; align-items: center; gap: 10px; padding: 7px 12px; min-height: 36px;
+  }
+  .row + .row { border-top: .5px solid var(--hair); }
+  .row .grow { flex: 1; }
+  .row .pv { font-size: 12px; color: var(--text2); }
+  .radio {
+    width: 15px; height: 15px; border-radius: 50%; flex: none;
+    box-shadow: inset 0 0 0 1.2px var(--text2);
+  }
+  .radio.on {
+    box-shadow: inset 0 0 0 1px var(--accent);
+    background: radial-gradient(circle, var(--accent) 0 4px, transparent 4.5px);
+  }
+  .cb {
+    width: 15px; height: 15px; border-radius: 4px; flex: none;
+    box-shadow: inset 0 0 0 1.2px var(--text2);
+    display: grid; place-items: center;
+  }
+  .cb.on { background: var(--accent); box-shadow: none; color: #fff; }
+  .sw { width: 34px; height: 20px; border-radius: 10px; background: var(--track); position: relative; flex: none; }
+  .sw::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3);
+  }
+  .sw.on { background: var(--accent); }
+  .sw.on::after { left: 16px; }
+  .seg2 { display: inline-flex; background: var(--fill); border-radius: 7px; padding: 2px; }
+  .seg2 span { font-size: 12px; padding: 3px 10px; border-radius: 5px; color: var(--text2); }
+  .seg2 span.on { background: var(--raise); color: var(--text); font-weight: 650; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+  .sq { width: 11px; height: 11px; border-radius: 3px; display: inline-block; flex: none; }
+  .colorpick { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text2); }
+  .colorpick .chev { color: var(--text2); }
+  .prev { font-size: 12px; color: var(--text2); font-variant-numeric: tabular-nums; }
+  .prev b { color: var(--text); font-weight: 600; }
+  .note { font-size: 12px; color: var(--text2); line-height: 1.45; margin: 8px 2px 0; }
+</style>
+</head>
+<body>
+
+<div class="page-top">
+  <!-- Menu bar strip: 24pt high, Rings style with three accounts -->
+  <div class="mbar" role="img" aria-label="Menu bar with Pacer rings item">
+    <div class="sys">
+      <svg width="15" height="11" viewBox="0 0 15 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.2a8.5 8.5 0 0 1 12 0"/><path d="M3.8 6.6a5 5 0 0 1 7.4 0"/><circle cx="7.5" cy="9" r="1" fill="currentColor" stroke="none"/></svg>
+      <svg width="22" height="11" viewBox="0 0 22 11" fill="none"><rect x="0.6" y="0.6" width="18" height="9.8" rx="2.6" stroke="currentColor" stroke-width="1"/><rect x="2.2" y="2.2" width="11" height="6.6" rx="1.4" fill="currentColor"/><rect x="19.6" y="3.7" width="1.4" height="3.6" rx=".7" fill="currentColor"/></svg>
+    </div>
+    <div class="mbi on" title="Pacer">
+      <div class="mrings">
+        <div class="mr">
+          <svg width="16" height="16" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5" fill="none" stroke="var(--track)" stroke-width="2.4"/><circle cx="10" cy="10" r="5" fill="none" stroke="var(--track)" stroke-width="2.4"/><circle cx="10" cy="10" r="8.5" fill="none" stroke="var(--warn)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="38.46 53.41" transform="rotate(-90 10 10)"/><circle cx="10" cy="10" r="5" fill="none" stroke="var(--ok)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="11.94 31.42" transform="rotate(-90 10 10)"/></svg>
+          <i style="background:var(--svc-claude)"></i>
+        </div>
+        <div class="mr">
+          <svg width="16" height="16" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5" fill="none" stroke="var(--track)" stroke-width="2.4"/><circle cx="10" cy="10" r="5" fill="none" stroke="var(--track)" stroke-width="2.4"/><circle cx="10" cy="10" r="8.5" fill="none" stroke="var(--bad)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="47.0 53.41" transform="rotate(-90 10 10)"/><circle cx="10" cy="10" r="5" fill="none" stroke="var(--warn)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="20.1 31.42" transform="rotate(-90 10 10)"/></svg>
+          <i style="background:var(--svc-gpt)"></i>
+        </div>
+        <div class="mr">
+          <svg width="16" height="16" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5" fill="none" stroke="var(--track)" stroke-width="2.4"/><circle cx="10" cy="10" r="5" fill="none" stroke="var(--track)" stroke-width="2.4"/><circle cx="10" cy="10" r="8.5" fill="none" stroke="var(--ok)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="9.61 53.41" transform="rotate(-90 10 10)"/><circle cx="10" cy="10" r="5" fill="none" stroke="var(--ok)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="9.74 31.42" transform="rotate(-90 10 10)"/></svg>
+          <i style="background:var(--svc-gem)"></i>
+        </div>
+      </div>
+      <span class="pct">72%</span><span class="sep">&middot;</span><span class="rs">2h 9m</span>
+      <span class="mrd" aria-hidden="true" style="margin:-10px 0 0 -6px;"></span>
+    </div>
+    <div class="sys" style="padding-left:0"><span>Fri, Nov 6 at 11:37 PM</span></div>
+  </div>
+  <p style="font-size:13px;color:var(--text2);margin:10px 0 0;max-width:1000px;line-height:1.45">
+    <strong style="color:var(--text)">Menu bar:</strong> Rings style, three accounts. Each ring keeps the account color bar under it, so the bars are the only service key. The red dot means ChatGPT is near its limit.
+  </p>
+</div>
+
+<div class="stage">
+
+  <!-- ============ FRAME 1: MAIN SCREEN ============ -->
+  <figure class="fig" style="margin:0">
+    <div class="fig-hd">1 &middot; Main screen</div>
+    <div class="panel" role="img" aria-label="Pacer main screen with account tiles">
+      <header class="ph">
+        <div class="ttl">Pacer</div>
+        <div class="acts">
+          <span class="upd">Updated 11:37 PM</span>
+          <button class="ib" aria-label="Refresh" title="Refresh">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.4 8a5.4 5.4 0 1 1-1.6-3.8"/><path d="M12.6 1.9v3h-3"/></svg>
+          </button>
+          <button class="ib" aria-label="Settings" title="Settings">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.4" stroke-width="2.6" stroke-dasharray="2.2 2.1"/><circle cx="8" cy="8" r="2.2"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="tiles">
+
+        <!-- Claude Work: large account tile -->
+        <article class="tile acct with-strip">
+          <div class="ring" aria-label="Claude Work: 5-hour 72 percent, resets in 2h 9m">
+            <svg width="84" height="84" viewBox="0 0 100 100">
+              <circle class="trk" cx="50" cy="50" r="44"/>
+              <circle class="trk" cx="50" cy="50" r="30"/>
+              <circle class="arc warn" cx="50" cy="50" r="44" stroke-dasharray="199.05 276.46" transform="rotate(-90 50 50)"/>
+              <circle class="arc ok" cx="50" cy="50" r="30" stroke-dasharray="71.63 188.5" transform="rotate(-90 50 50)"/>
+            </svg>
+            <div class="c"><span class="pct">72%</span></div>
+          </div>
+          <div>
+            <div class="name">Claude Work</div>
+            <ul class="lines">
+              <li><span><i class="sdot warn" style="background:var(--warn)"></i>5-hour &middot; 2h 9m</span><span class="pv tx-warn">72%</span></li>
+              <li><span><i class="sdot ok" style="background:var(--ok)"></i>Weekly &middot; 3d 6h</span><span class="pv tx-ok">38%</span></li>
+              <li><span><i class="sdot ok" style="background:var(--ok)"></i>Weekly Sonnet</span><span class="pv tx-ok">21%</span></li>
+            </ul>
+          </div>
+          <div class="strip warn">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M8 2 14.5 13.5h-13z"/><path d="M8 6.5v3" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".6" fill="currentColor"/></svg>
+            <div>Runs out in <span>1h 7m</span>, 1h 3m before reset</div>
+          </div>
+        </article>
+
+        <!-- ChatGPT: large account tile -->
+        <article class="tile acct with-strip">
+          <div class="ring" aria-label="ChatGPT: 5-hour 88 percent, resets in 1h 40m">
+            <svg width="84" height="84" viewBox="0 0 100 100">
+              <circle class="trk" cx="50" cy="50" r="44"/>
+              <circle class="trk" cx="50" cy="50" r="30"/>
+              <circle class="arc bad" cx="50" cy="50" r="44" stroke-dasharray="243.28 276.46" transform="rotate(-90 50 50)"/>
+              <circle class="arc warn" cx="50" cy="50" r="30" stroke-dasharray="120.64 188.5" transform="rotate(-90 50 50)"/>
+            </svg>
+            <div class="c"><span class="pct">88%</span></div>
+          </div>
+          <div>
+            <div class="name">ChatGPT <span class="tag bad">Near limit</span></div>
+            <ul class="lines">
+              <li><span><i class="sdot" style="background:var(--bad)"></i>5-hour &middot; 1h 40m</span><span class="pv tx-bad">88%</span></li>
+              <li><span><i class="sdot" style="background:var(--warn)"></i>Weekly &middot; 2d 4h</span><span class="pv tx-warn">64%</span></li>
+            </ul>
+          </div>
+          <div class="strip bad">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M8 2 14.5 13.5h-13z"/><path d="M8 6.5v3" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".6" fill="currentColor"/></svg>
+            <div>Runs out 12:05 AM, <span>1h 13m</span> before reset</div>
+          </div>
+        </article>
+
+        <!-- Gemini: large account tile, group picked here only -->
+        <article class="tile acct">
+          <div class="ring" aria-label="Gemini Models: 5-hour 18 percent, resets in 3h 20m">
+            <svg width="84" height="84" viewBox="0 0 100 100">
+              <circle class="trk" cx="50" cy="50" r="44"/>
+              <circle class="trk" cx="50" cy="50" r="30"/>
+              <circle class="arc ok" cx="50" cy="50" r="44" stroke-dasharray="49.76 276.46" transform="rotate(-90 50 50)"/>
+              <circle class="arc ok" cx="50" cy="50" r="30" stroke-dasharray="58.44 188.5" transform="rotate(-90 50 50)"/>
+            </svg>
+            <div class="c"><span class="pct">18%</span></div>
+          </div>
+          <div>
+            <div class="name">Gemini <span class="tag">Beta</span></div>
+            <span class="groupsel">Gemini Models
+              <svg width="8" height="11" viewBox="0 0 8 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4 4 1.5 6.5 4M1.5 7 4 9.5 6.5 7"/></svg>
+            </span>
+            <ul class="lines">
+              <li><span><i class="sdot" style="background:var(--ok)"></i>5-hour &middot; 3h 20m</span><span class="pv tx-ok">18%</span></li>
+              <li><span><i class="sdot" style="background:var(--ok)"></i>Weekly &middot; 4d 2h</span><span class="pv tx-ok">31%</span></li>
+            </ul>
+          </div>
+        </article>
+
+        <!-- Wide recommendation tile -->
+        <article class="tile rec">
+          <div style="flex:1;min-width:0">
+            <div class="h">Use Gemini now</div>
+            <div class="s">46% of its 5-hour limit will still be free at reset.</div>
+          </div>
+          <button class="btn">Open Gemini</button>
+        </article>
+
+        <!-- Small tiles: History and Plan -->
+        <div class="pair">
+          <button class="tile sm" aria-label="Open History">
+            <span class="sh">History
+              <svg width="7" height="11" viewBox="0 0 8 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 1.5 6 6l-4.5 4.5"/></svg>
+            </span>
+            <span class="minibars" aria-hidden="true">
+              <i style="height:69%;background:var(--warn)"></i>
+              <i style="height:88%;background:var(--bad)"></i>
+              <i style="height:54%;background:var(--ok)"></i>
+              <i style="height:35%;background:var(--ok)"></i>
+              <i style="height:100%;background:var(--bad)"></i>
+              <i style="height:63%;background:var(--warn)"></i>
+              <i style="height:72%;background:var(--warn)"></i>
+            </span>
+            <span class="sc">Busiest Sat &middot; 100%</span>
+          </button>
+          <button class="tile sm" aria-label="Open Plan">
+            <span class="sh">Plan
+              <svg width="7" height="11" viewBox="0 0 8 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 1.5 6 6l-4.5 4.5"/></svg>
+            </span>
+            <span class="planrows" aria-hidden="true">
+              <span class="r"><b class="use" style="width:8%"></b><b class="lock" style="width:4%"></b></span>
+              <span class="r"><b class="use" style="width:7%"></b><b class="lock" style="width:5%"></b><b class="best" style="width:14%"></b></span>
+              <span class="r"><b class="use" style="width:15%"></b></span>
+            </span>
+            <span class="sc">Best start: 1:17 AM</span>
+          </button>
+        </div>
+
+      </div>
+
+      <footer class="pf">
+        <button class="link">+ Add account</button>
+        <button class="link plain">Quit Pacer</button>
+      </footer>
+    </div>
+    <div class="cap">
+      <p>Main screen: one large tile per account with its rings and percent, one recommendation, and two small tiles.</p>
+      <p>Fixes #1 and #2: no account chips, no tab strip, no duplicate account rings. Each account answers "how much, and when do I run out" in one tile.</p>
+      <p>Fixes #3, #7 and #8: the percent sits in the ring, color means only usage level, blue is only for buttons, and all text is full contrast.</p>
+    </div>
+  </figure>
+
+  <!-- ============ FRAME 2: HISTORY DETAIL ============ -->
+  <figure class="fig" style="margin:0">
+    <div class="fig-hd">2 &middot; History detail (from the History tile)</div>
+    <div class="panel" role="img" aria-label="History detail view with Back button">
+      <header class="dh">
+        <button class="back" aria-label="Back to overview">
+          <svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1.5 1.5 6.5 7 11.5"/></svg>
+          Back
+        </button>
+        <div class="dt">History</div>
+        <div class="seg" role="tablist" aria-label="Range">
+          <button class="on">7d</button>
+          <button>30d</button>
+        </div>
+      </header>
+
+      <div class="body">
+        <section class="tile sect" style="padding:10px 10px 8px">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;padding:0 2px">
+            <h4 style="margin:0;font-size:13px;font-weight:650">Claude Work, peak per day</h4>
+          </div>
+          <div class="chartwrap" style="padding:8px 4px 4px">
+            <div class="ylab"><span>100</span><span>50</span><span>0</span></div>
+            <div>
+              <div class="plot">
+                <div class="avg"><span>avg 69%</span></div>
+                <div class="col"><i style="height:69%;background:var(--warn)"></i></div>
+                <div class="col"><i style="height:88%;background:var(--bad)"></i></div>
+                <div class="col"><i style="height:54%;background:var(--ok)"></i></div>
+                <div class="col"><i style="height:35%;background:var(--ok)"></i></div>
+                <div class="col"><i style="height:100%;background:var(--bad)"></i></div>
+                <div class="col"><i style="height:63%;background:var(--warn)"></i></div>
+                <div class="col"><i style="height:72%;background:var(--warn)"></i></div>
+              </div>
+              <div class="xlab"><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span><span>Mon</span></div>
+            </div>
+          </div>
+        </section>
+
+        <div class="stats">
+          <div class="tile stat"><span class="k">Hit limit</span><span class="v">1 day</span></div>
+          <div class="tile stat"><span class="k">Busiest day</span><span class="v">Saturday</span></div>
+        </div>
+
+        <div class="tile day">
+          <div>
+            <div class="k">Sunday, Nov 1</div>
+            <div class="v">Peak 63%</div>
+          </div>
+          <div class="r">37% to spare</div>
+        </div>
+
+        <div class="tile streak">
+          <div class="row1">
+            <span class="v" style="font-size:15px">Weekly streak</span>
+            <span class="k">3 weeks under the limit</span>
+          </div>
+          <div class="squares" aria-label="Last 8 weeks: green under limit, red over">
+            <i style="background:var(--ok)"></i><i style="background:var(--ok)"></i><i style="background:var(--ok)"></i><i style="background:var(--ok)"></i><i style="background:var(--bad)"></i><i style="background:var(--ok)"></i><i style="background:var(--ok)"></i><i style="background:var(--ok)"></i>
+          </div>
+          <div class="squares l"><span>W-7</span><span>W-6</span><span>W-5</span><span>W-4</span><span>W-3</span><span>W-2</span><span>W-1</span><span>Now</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="cap">
+      <p>History detail, opened by tapping the History tile. Back returns to the tiles.</p>
+      <p>Fixes #1 and #4: no tab strip, and each screen has one fixed height, so the panel never jumps under the cursor.</p>
+      <p>Streaks live here with History, and Plan opens the same way from its tile, so no screen needs a second switch.</p>
+    </div>
+  </figure>
+
+  <!-- ============ FRAME 3: SETTINGS WINDOW ============ -->
+  <figure class="fig" style="margin:0">
+    <div class="fig-hd">3 &middot; Settings window (gear icon)</div>
+    <div class="win" role="img" aria-label="macOS Settings window, Menu Bar pane">
+      <div class="wt">
+        <div class="lights" aria-hidden="true"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+        <div class="wtitle">Menu Bar</div>
+        <div></div>
+      </div>
+      <div class="wb">
+        <aside class="side">
+          <div class="si">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.4" stroke-width="2.4" stroke-dasharray="2 1.9"/><circle cx="8" cy="8" r="2"/></svg>
+            General
+          </div>
+          <div class="si on">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.8" y="3" width="12.4" height="10" rx="2"/><path d="M1.8 6h12.4"/></svg>
+            Menu Bar
+          </div>
+          <div class="si">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M4 11V7.5a4 4 0 0 1 8 0V11l1.2 1.5H2.8z"/><path d="M6.5 14a1.6 1.6 0 0 0 3 0"/></svg>
+            Alerts
+          </div>
+          <div class="si">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="5.5" r="2.6"/><path d="M3 14c.6-2.6 2.6-4 5-4s4.4 1.4 5 4"/></svg>
+            Accounts
+          </div>
+          <div class="si">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.6"/><path d="M8 2.4v11.2a5.6 5.6 0 0 0 0-11.2z" fill="currentColor"/></svg>
+            Appearance
+          </div>
+        </aside>
+
+        <main class="pane">
+          <h3 style="margin-top:6px"><span></span></h3>
+          <div class="ph2" style="margin-top:4px">Menu bar style</div>
+
+          <div class="group" style="margin-top:8px">
+            <div class="row"><span class="radio on"></span><span class="grow">Rings</span><span class="prev"><b>72%</b> &middot; 2h 9m</span></div>
+            <div class="row"><span class="radio"></span><span class="grow">Pace bar</span><span class="prev"><b>72%</b> &middot; 2h 9m</span></div>
+            <div class="row"><span class="radio"></span><span class="grow">Sparkline</span><span class="prev"><b>72%</b> &middot; 2h 9m</span></div>
+            <div class="row"><span class="radio"></span><span class="grow">Pace delta</span><span class="prev">15% ahead &middot; out in 1h 7m</span></div>
+            <div class="row"><span class="radio"></span><span class="grow">Ticker</span><span class="prev">Claude 72 &middot; GPT 88</span></div>
+          </div>
+
+          <h3>Show in the menu bar</h3>
+          <div class="group">
+            <div class="row"><span class="grow">Usage percent</span><span class="sw on"></span></div>
+            <div class="row"><span class="grow">Reset time next to the rings</span><span class="sw on"></span></div>
+            <div class="row"><span class="grow">Text shows</span>
+              <span class="seg2"><span class="on">5-hour</span><span>7-day</span></span>
+            </div>
+            <div class="row"><span class="grow">Pulse rings near the limit</span><span class="sw on"></span></div>
+            <div class="row"><span class="grow">Show the busiest account</span><span class="sw"></span></div>
+          </div>
+
+          <h3><span style="font-weight:600">Rings in the menu bar</span><span>3 of 5</span></h3>
+          <div class="group">
+            <div class="row">
+              <span class="cb on"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 5.2 4 7.3 8.2 2.8"/></svg></span>
+              <span class="grow">Claude Work</span>
+              <span class="colorpick"><span class="sq" style="background:var(--svc-claude)"></span>Blue<span class="chev">&#8963;&#8964;</span></span>
+            </div>
+            <div class="row">
+              <span class="cb on"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 5.2 4 7.3 8.2 2.8"/></svg></span>
+              <span class="grow">ChatGPT</span>
+              <span class="colorpick"><span class="sq" style="background:var(--svc-gpt)"></span>Purple<span class="chev">&#8963;&#8964;</span></span>
+            </div>
+            <div class="row">
+              <span class="cb on"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 5.2 4 7.3 8.2 2.8"/></svg></span>
+              <span class="grow">Gemini &middot; Gemini Models</span>
+              <span class="colorpick"><span class="sq" style="background:var(--svc-gem)"></span>Pink<span class="chev">&#8963;&#8964;</span></span>
+            </div>
+            <div class="row">
+              <span class="cb"></span>
+              <span class="grow" style="color:var(--text2)">Gemini &middot; Claude and GPT models</span>
+              <span class="colorpick"><span class="sq" style="background:var(--slate)"></span>None<span class="chev">&#8963;&#8964;</span></span>
+            </div>
+            <div class="row">
+              <span class="cb"></span>
+              <span class="grow" style="color:var(--text2)">Gemini &middot; Gemini 4 Argon</span>
+              <span class="colorpick"><span class="sq" style="background:var(--slate)"></span>None<span class="chev">&#8963;&#8964;</span></span>
+            </div>
+          </div>
+          <p class="note">Pick a color and the ring appears in the menu bar under that color bar. Keep one to five on. Outer ring is the 5-hour limit, inner ring is the weekly limit.</p>
+        </main>
+      </div>
+    </div>
+    <div class="cap">
+      <p>Settings window: a real 560pt window with a sidebar, opened by the gear icon. It is not a panel inside the popover.</p>
+      <p>Fixes #5 and #6: the long form is split into five panes so one shows at a time, and each ring is one row with one color control.</p>
+      <p>Alerts (per-account thresholds), Accounts (rename, sign out, remove, add), General (launch at login, quit) and Appearance have their own panes.</p>
+    </div>
+  </figure>
+
+</div>
+
+</body>
+</html>
