@@ -217,7 +217,7 @@ final class WebSession: NSObject, WKNavigationDelegate {
         }
 
         let raw: Any?
-        do { raw = try await webView.callAsyncJavaScript(spec.script, contentWorld: .page) }
+        do { raw = try await runScript() }
         catch { throw UsageError.network }
 
         struct Envelope: Decodable { let status: Int; let challenge: Bool?; let body: String? }
@@ -233,6 +233,27 @@ final class WebSession: NSObject, WKNavigationDelegate {
         case 429: throw UsageError.rateLimited
         case 0: throw UsageError.unexpected
         case let code: throw UsageError.http(code)
+        }
+    }
+
+    /// Runs the usage script, giving up after 30 seconds so a stalled page can't leave this account unchecked for good.
+    /// (A late result is ignored.)
+    private func runScript() async throws -> Any? {
+        @MainActor final class Once { var done = false }
+        let once = Once()
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Any?, Error>) in
+            Task { @MainActor [webView, script = spec.script] in
+                do {
+                    let result = try await webView.callAsyncJavaScript(script, contentWorld: .page)
+                    if !once.done { once.done = true; continuation.resume(returning: result) }
+                } catch {
+                    if !once.done { once.done = true; continuation.resume(throwing: error) }
+                }
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(30))
+                if !once.done { once.done = true; continuation.resume(throwing: UsageError.network) }
+            }
         }
     }
 

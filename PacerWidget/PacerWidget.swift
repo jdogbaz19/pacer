@@ -135,7 +135,7 @@ struct UsageWidgetView: View {
 struct PacerWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetShare.kind, provider: UsageTimelineProvider()) { entry in
-            UsageWidgetView(entry: entry).containerBackground(.fill.tertiary, for: .widget)
+            UsageWidgetView(entry: entry).containerBackground(.ultraThinMaterial, for: .widget)   // see-through glass on Tahoe's desktop
         }
         .configurationDisplayName("Pacer")
         .description("Your AI usage limits at a glance.")

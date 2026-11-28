@@ -8,6 +8,7 @@ struct PacerApp: App {
         CrashReporter.shared.start()
         // Start Sparkle now, not when Settings is first opened, so its daily automatic check runs for everyone.
         _ = Updater.shared
+        Relauncher.start()
     }
 
     var body: some Scene {
